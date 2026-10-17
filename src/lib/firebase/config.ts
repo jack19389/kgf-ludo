@@ -8,10 +8,10 @@ import { connectFirestoreEmulator } from "firebase/firestore";
 const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
 const isConfigured = !!apiKey && apiKey !== "your_api_key_here";
 
-let app: FirebaseApp | null = null;
-let auth: Auth | null = null;
-let db: Firestore | null = null;
-let storage: FirebaseStorage | null = null;
+let app: FirebaseApp = null as unknown as FirebaseApp;
+let auth: Auth = null as unknown as Auth;
+let db: Firestore = null as unknown as Firestore;
+let storage: FirebaseStorage = null as unknown as FirebaseStorage;
 
 if (isConfigured) {
   const firebaseConfig = {

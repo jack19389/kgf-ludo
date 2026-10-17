@@ -4,6 +4,7 @@ const nextConfig = {
   experimental: {
     optimizePackageImports: ['lucide-react', 'framer-motion'],
   },
+  turbopack: {},
   webpack: (config, { dev }) => {
     if (dev) {
       // Use in-memory cache to eliminate Windows file locking and disk I/O bottlenecks

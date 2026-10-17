@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
 
       const availableGamesDocs = await transaction.get(availableGamesQuery);
       
-      let gameToJoin = null;
+      let gameToJoin: any = null;
       for (const doc of availableGamesDocs.docs) {
         const game = doc.data();
         if (game.creatorId !== userId && game.expiresAt > Date.now()) {
