@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useAuth } from "@/providers/AuthProvider";
+import { useSettings } from "@/providers/SettingsProvider";
 import { calculateMatchFee } from "@/lib/utils/fee";
 import { Loader2, PlusCircle, AlertCircle } from "lucide-react";
 import toast from "react-hot-toast";
@@ -12,10 +13,11 @@ interface CreateGameSectionProps {
 
 export default function CreateGameSection({ matchPrices }: CreateGameSectionProps) {
   const { user, profile } = useAuth();
+  const { platformSettings } = useSettings();
   const [selectedFee, setSelectedFee] = useState<number>(matchPrices[0]?.entryFee || 500);
   const [isCreating, setIsCreating] = useState(false);
 
-  const feeDetails = calculateMatchFee(selectedFee);
+  const feeDetails = calculateMatchFee(selectedFee, 2, platformSettings?.feeConfig);
 
   const handleCreateGame = async () => {
     if (!profile) return;

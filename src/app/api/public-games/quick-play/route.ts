@@ -3,6 +3,7 @@ import { adminDb } from '@/lib/firebase/admin';
 import { verifyRequestUser, UnauthorizedError } from '@/lib/auth/server';
 import crypto from 'crypto';
 import { getLudoProvider } from '@/lib/ludo/provider';
+import { calculateMatchFee } from '@/lib/utils/fee';
 
 export async function POST(req: NextRequest) {
   try {
@@ -18,11 +19,15 @@ export async function POST(req: NextRequest) {
       const settingsRef = adminDb.collection('settings').doc('platform');
       const settingsDoc = await transaction.get(settingsRef);
       let expirationMinutes = 10;
+      let feeConfig = null;
       
       if (settingsDoc.exists) {
         const data = settingsDoc.data();
         if (data?.publicGameExpirationMinutes) {
           expirationMinutes = data.publicGameExpirationMinutes;
+        }
+        if (data?.feeConfig) {
+          feeConfig = data.feeConfig;
         }
       }
 
@@ -123,13 +128,14 @@ export async function POST(req: NextRequest) {
         return { action: 'ALREADY_WAITING', message: `You already have a waiting game for ${entryFee} coins. Check your 'My Games' section.` };
       }
 
-      // Calculate fees
-      const feePercent = entryFee <= 500 ? 10 : 6;
-      const feeRate = feePercent / 100;
-      const totalStack = entryFee * 2;
-      const platformFee = Math.floor(totalStack * feeRate);
-      const winnerPrize = totalStack - platformFee;
-      const feePerPlayer = Math.floor(platformFee / 2);
+      // Calculate fees dynamically from platform settings
+      const feeDetails = calculateMatchFee(entryFee, 2, feeConfig);
+      const feePercent = feeDetails.feePercent;
+      const feeRate = feeDetails.feeRate;
+      const totalStack = feeDetails.totalStack;
+      const platformFee = feeDetails.totalPlatformFee;
+      const winnerPrize = feeDetails.winnerPrize;
+      const feePerPlayer = feeDetails.feePerPlayer;
 
       const newGameId = `PG_${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
       const newGameRef = adminDb.collection('publicGames').doc(newGameId);

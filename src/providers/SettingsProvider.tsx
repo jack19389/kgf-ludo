@@ -12,6 +12,8 @@ export interface LandingPageSettings {
   winnersTicker: string[];
 }
 
+import { FeeConfig, DEFAULT_FEE_CONFIG } from "@/lib/utils/fee";
+
 export interface MatchPricingTier {
   id: string;
   entryFee: number;
@@ -19,8 +21,12 @@ export interface MatchPricingTier {
   platformFee: number;
 }
 
+export type PlatformFeeConfig = FeeConfig;
+export const defaultPlatformFeeConfig = DEFAULT_FEE_CONFIG;
+
 export interface PlatformSettings {
   matchPricing: MatchPricingTier[];
+  feeConfig?: PlatformFeeConfig;
   announcements: { id: number; text: string; date: string }[];
   maintenanceMode: boolean;
   emergencyFreezes?: {
@@ -58,6 +64,7 @@ const defaultPlatformSettings: PlatformSettings = {
     { id: "tier-2", entryFee: 500, pool: 900, platformFee: 100 },
     { id: "tier-3", entryFee: 1500, pool: 2700, platformFee: 300 },
   ],
+  feeConfig: defaultPlatformFeeConfig,
   announcements: [
     { id: 1, text: "🎉 Welcome to LUDOX! Play daily tournaments to win extra prizes.", date: "Just now" }
   ],

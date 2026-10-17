@@ -8,6 +8,7 @@ import { Plus, Minus, Trophy, Clock, AlertCircle, Loader2, Users, Gamepad2 } fro
 import toast from "react-hot-toast";
 import { motion } from "framer-motion";
 import { useSettings } from "@/providers/SettingsProvider";
+import { calculateMatchFee } from "@/lib/utils/fee";
 import CreateGameSection from "./components/CreateGameSection";
 import PublicGamesLobby from "./components/PublicGamesLobby";
 import MyGamesSection from "./components/MyGamesSection";
@@ -157,10 +158,10 @@ export default function Dashboard() {
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {matchPrices.map((match, i) => {
-            const feePercent = match.entryFee <= 500 ? 10 : 6;
-            const totalStack = match.entryFee * 2;
-            const platformFee = Math.floor(totalStack * (feePercent / 100));
-            const pool = totalStack - platformFee;
+            const feeDetails = calculateMatchFee(match.entryFee, 2, platformSettings?.feeConfig);
+            const totalStack = feeDetails.totalStack;
+            const platformFee = match.platformFee || feeDetails.totalPlatformFee;
+            const pool = match.pool || feeDetails.winnerPrize;
 
             return (
               <motion.div 

@@ -18,6 +18,7 @@ export async function POST(req: NextRequest) {
       const settingsRef = adminDb.collection('settings').doc('platform');
       const settingsDoc = await transaction.get(settingsRef);
       let expirationMinutes = 10;
+      let feeConfig = null;
       
       if (settingsDoc.exists) {
         const data = settingsDoc.data();
@@ -29,6 +30,9 @@ export async function POST(req: NextRequest) {
         }
         if (data?.publicGameExpirationMinutes) {
           expirationMinutes = data.publicGameExpirationMinutes;
+        }
+        if (data?.feeConfig) {
+          feeConfig = data.feeConfig;
         }
       }
 
@@ -72,7 +76,7 @@ export async function POST(req: NextRequest) {
       }
 
       // 4. Calculate fees
-      const feeDetails = calculateMatchFee(entryFee, 2);
+      const feeDetails = calculateMatchFee(entryFee, 2, feeConfig);
 
       // 5. Create Public Game Document (No coin deduction!)
       const gameId = `G_${crypto.randomBytes(6).toString('hex').toUpperCase()}`;

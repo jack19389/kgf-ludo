@@ -3,6 +3,7 @@ import { adminDb, ServerConfigError } from '@/lib/firebase/admin';
 import { verifyRequestUser, UnauthorizedError } from '@/lib/auth/server';
 import crypto from 'crypto';
 import { getLudoProvider } from '@/lib/ludo/provider';
+import { calculateMatchFee } from '@/lib/utils/fee';
 
 export async function POST(req: NextRequest) {
   try {
@@ -14,10 +15,14 @@ export async function POST(req: NextRequest) {
     // Dynamically fetch allowed tiers from settings
     const settingsDoc = await adminDb.collection('settings').doc('platform').get();
     let allowedAmounts = [100, 500, 1500]; // Fallback
+    let feeConfig = null;
     if (settingsDoc.exists) {
       const data = settingsDoc.data();
       if (data?.matchPricing) {
         allowedAmounts = data.matchPricing.map((tier: any) => tier.entryFee);
+      }
+      if (data?.feeConfig) {
+        feeConfig = data.feeConfig;
       }
     }
 
@@ -71,12 +76,13 @@ export async function POST(req: NextRequest) {
         lockedBalance: newLockedBalance
       });
 
-      // Calculate pool and dynamic fees (<=500 is 10%, >500 is 6%)
-      const feePercent = entryAmount <= 500 ? 10 : 6;
-      const feeRate = feePercent / 100;
-      const poolAmount = entryAmount * 2;
-      const platformFee = Math.floor(poolAmount * feeRate);
-      const winnerPrize = poolAmount - platformFee;
+      // Calculate pool and dynamic fees from platform settings
+      const feeDetails = calculateMatchFee(entryAmount, 2, feeConfig);
+      const feePercent = feeDetails.feePercent;
+      const feeRate = feeDetails.feeRate;
+      const poolAmount = feeDetails.totalStack;
+      const platformFee = feeDetails.totalPlatformFee;
+      const winnerPrize = feeDetails.winnerPrize;
 
       if (foundWaitingMatch) {
         // Join existing match
