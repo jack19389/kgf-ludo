@@ -1,0 +1,101 @@
+"use client";
+
+import { useState } from "react";
+import { ShieldCheck, Lock, Mail, ArrowRight } from "lucide-react";
+import { useRouter } from "next/navigation";
+import toast from "react-hot-toast";
+import { signInWithEmailAndPassword } from "firebase/auth";
+import { auth, db } from "@/lib/firebase/config";
+import { doc, getDoc } from "firebase/firestore";
+
+export default function AdminLoginPage() {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
+  const router = useRouter();
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email || !password) return;
+    
+    setLoading(true);
+    try {
+      // 1. Authenticate with Firebase
+      const userCredential = await signInWithEmailAndPassword(auth, email, password);
+      
+      // 2. Verify admin role
+      const profileDoc = await getDoc(doc(db, "users", userCredential.user.uid));
+      if (!profileDoc.exists() || profileDoc.data().role !== "ADMIN") {
+        await auth.signOut();
+        throw new Error("Access Denied: You do not have administrator privileges.");
+      }
+
+      toast.success("Login Successful! Redirecting to dashboard...");
+      router.push("/admin");
+    } catch (error: any) {
+      console.error(error);
+      toast.error(error.message || "Invalid credentials");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-[#050508] relative overflow-hidden">
+      {/* Background decorations */}
+      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-neon-purple/20 rounded-full blur-[120px] pointer-events-none" />
+      
+      <div className="bg-[#0a0a0f] border border-gray-800 p-8 rounded-2xl w-full max-w-md shadow-2xl relative z-10 animate-in fade-in zoom-in-95 duration-500">
+        
+        <div className="flex flex-col items-center mb-8">
+          <div className="w-16 h-16 bg-neon-purple/10 border border-neon-purple/30 rounded-2xl flex items-center justify-center mb-4 shadow-[0_0_15px_rgba(139,92,246,0.3)]">
+            <ShieldCheck className="text-neon-purple" size={32} />
+          </div>
+          <h1 className="text-2xl font-black text-white tracking-widest uppercase">LUDOX <span className="text-neon-pink">SECURE</span></h1>
+          <p className="text-gray-400 text-sm mt-2 text-center">Restricted Access. Admins Only.</p>
+        </div>
+
+        <form onSubmit={handleLogin} className="space-y-4">
+          <div className="space-y-1">
+            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider">Work Email</label>
+            <div className="relative">
+              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" size={18} />
+              <input 
+                type="email" 
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="admin@ludox.com"
+                className="w-full bg-[#14141e] border border-gray-800 text-white pl-10 pr-4 py-3 rounded-lg focus:outline-none focus:border-neon-purple focus:ring-1 focus:ring-neon-purple transition-colors"
+                required
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider">Master Password</label>
+            <div className="relative">
+              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" size={18} />
+              <input 
+                type="password" 
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••••••"
+                className="w-full bg-[#14141e] border border-gray-800 text-white pl-10 pr-4 py-3 rounded-lg focus:outline-none focus:border-neon-purple focus:ring-1 focus:ring-neon-purple transition-colors"
+                required
+              />
+            </div>
+          </div>
+
+          <button 
+            type="submit"
+            disabled={loading}
+            className="w-full py-3 bg-neon-purple hover:bg-neon-pink text-white font-bold rounded-lg transition-colors flex items-center justify-center gap-2 mt-4 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {loading ? "Verifying..." : "Verify Identity"} <ArrowRight size={18} />
+          </button>
+        </form>
+
+      </div>
+    </div>
+  );
+}

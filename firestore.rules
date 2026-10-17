@@ -1,0 +1,86 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    function isAdmin() {
+      let userDoc = get(/databases/$(database)/documents/users/$(request.auth.uid));
+      return request.auth != null && userDoc != null && userDoc.data.get('role', 'USER') in ['ADMIN', 'SUPER_ADMIN'];
+    }
+    
+    function isReviewer() {
+      let userDoc = get(/databases/$(database)/documents/users/$(request.auth.uid));
+      return request.auth != null && userDoc != null && userDoc.data.get('role', 'USER') in ['ADMIN', 'SUPER_ADMIN', 'REVIEWER'];
+    }
+
+    match /users/{userId} {
+      allow read: if isAdmin() || (request.auth != null && request.auth.uid == userId);
+      
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.uid == userId
+        && request.resource.data.role == 'USER'
+        && request.resource.data.balance == 0
+        && request.resource.data.lockedBalance == 0;
+        
+      allow update: if isAdmin() || (
+        request.auth != null 
+        && request.auth.uid == userId 
+        && request.resource.data.balance == resource.data.balance 
+        && request.resource.data.lockedBalance == resource.data.lockedBalance
+        && request.resource.data.role == resource.data.role
+      );
+      
+      allow delete: if isAdmin();
+    }
+
+    match /paymentRequests/{paymentId} {
+      allow read: if isAdmin() || (request.auth != null && resource.data.userId == request.auth.uid);
+      allow write: if isAdmin();
+    }
+    
+    match /withdrawRequests/{requestId} {
+      allow read: if isAdmin() || (request.auth != null && resource.data.userId == request.auth.uid);
+      allow create: if request.auth != null 
+        && request.auth.uid == request.resource.data.userId
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.amount > 0;
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || (request.auth != null && resource.data.userId == request.auth.uid);
+    }
+
+    match /payments/{paymentId} {
+      allow read: if isAdmin() || (request.auth != null && resource.data.userId == request.auth.uid);
+      allow write: if isAdmin();
+    }
+
+    match /coinTransactions/{txId} {
+      allow read: if isAdmin() || (request.auth != null && resource.data.userId == request.auth.uid);
+      allow write: if isAdmin();
+    }
+
+    match /matches/{matchId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin() || isReviewer();
+    }
+
+    // -----------------------------------------
+    // JUST ADD THIS BLOCK FOR PUBLIC GAMES:
+    // -----------------------------------------
+    match /publicGames/{gameId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+    // -----------------------------------------
+    
+    match /announcements/{annId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+    
+    match /settings/{settingId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+  }
+}

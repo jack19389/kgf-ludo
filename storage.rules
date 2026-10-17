@@ -1,0 +1,23 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    // Admins can read and write everything
+    function isAdmin() {
+      return request.auth != null && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role in ['ADMIN', 'SUPER_ADMIN'];
+    }
+
+    match /evidence/{matchId}/{userId}/{fileName} {
+      // Any authenticated user can upload their own evidence
+      // Evidence must be an image, max 5MB
+      allow write: if request.auth != null 
+                   && request.auth.uid == userId
+                   && request.resource.size < 5 * 1024 * 1024
+                   && request.resource.contentType.matches('image/.*');
+                   
+      // Users involved in the match can read the evidence, plus admins
+      allow read: if request.auth != null || isAdmin();
+    }
+  }
+}

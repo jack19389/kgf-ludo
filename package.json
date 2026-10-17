@@ -1,0 +1,41 @@
+{
+  "name": "ludox-platform",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -H 0.0.0.0 --webpack",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "cloudinary": "^2.11.0",
+    "clsx": "^2.1.1",
+    "firebase": "^10.11.1",
+    "firebase-admin": "^12.1.0",
+    "framer-motion": "^11.1.7",
+    "lucide-react": "^0.378.0",
+    "next": "^16.3.5",
+    "next-cloudinary": "^6.19.3",
+    "react": "^18",
+    "react-dom": "^18",
+    "react-hot-toast": "^2.4.1",
+    "tailwind-merge": "^2.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "@types/react": "^18",
+    "@types/react-dom": "^18",
+    "autoprefixer": "^10.6.1",
+    "eslint": "^8",
+    "eslint-config-next": "14.2.3",
+    "firebase-tools": "^15.30.2",
+    "postcss": "^8.5.28",
+    "tailwindcss": "^3.4.1",
+    "typescript": "^5"
+  },
+  "allowScripts": {
+    "protobufjs@7.6.6": true,
+    "unrs-resolver@1.12.2": true
+  }
+}
