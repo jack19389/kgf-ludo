@@ -55,14 +55,17 @@ export async function POST(req: NextRequest) {
       const waitingMatchesQuery = adminDb.collection('matches')
         .where('status', '==', 'WAITING')
         .where('entryAmount', '==', entryAmount)
-        .limit(1);
+        .limit(5);
         
       const waitingMatchesSnapshot = await transaction.get(waitingMatchesQuery);
       
       let foundWaitingMatch: any = null;
+      const now = Date.now();
       waitingMatchesSnapshot.forEach((doc) => {
         const data = doc.data();
-        if (data.playerA !== userId) {
+        const expiresAt = data.expiresAt || ((data.createdAt || 0) + 120000);
+        const isExpired = expiresAt <= now;
+        if (!foundWaitingMatch && data.playerA !== userId && !isExpired) {
            foundWaitingMatch = { id: doc.id, ...data };
         }
       });
@@ -94,8 +97,9 @@ export async function POST(req: NextRequest) {
         
         return { matchId: foundWaitingMatch.id, status: 'MATCHED', entryAmount };
       } else {
-        // Create new waiting match
+        // Create new waiting match with 2-minute expiration (120,000 ms)
         const newMatchRef = adminDb.collection('matches').doc(matchId);
+        const expiresAt = now + 120000;
         
         transaction.set(newMatchRef, {
           matchId,
@@ -105,10 +109,11 @@ export async function POST(req: NextRequest) {
           winnerPrize,
           platformFee,
           status: 'WAITING',
-          createdAt: Date.now()
+          createdAt: now,
+          expiresAt: expiresAt
         });
         
-        return { matchId, status: 'WAITING', entryAmount };
+        return { matchId, status: 'WAITING', entryAmount, expiresAt };
       }
     });
 
