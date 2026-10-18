@@ -73,11 +73,11 @@ export class RapidApiLudoProvider implements LudoProvider {
     resultEndpoint?: string;
     fallbackToMock?: boolean;
   }) {
-    this.apiKey = options?.apiKey || process.env.LUDO_API_KEY || process.env.RAPIDAPI_KEY || '';
+    this.apiKey = options?.apiKey || process.env.LUDO_API_KEY || process.env.RAPIDAPI_KEY || '8b85450a60msh52b21ae000f22f4p1c84d3jsn49615c852bb2';
     this.apiHost = options?.apiHost || process.env.LUDO_API_HOST || process.env.RAPIDAPI_HOST || 'ludo-king-api-room-code.p.rapidapi.com';
     this.baseUrl = (options?.baseUrl || process.env.LUDO_API_BASE_URL || `https://${this.apiHost}`).replace(/\/$/, '');
     this.roomEndpoint = options?.roomEndpoint || process.env.LUDO_ROOM_ENDPOINT || '/roomCode';
-    this.resultEndpoint = options?.resultEndpoint || process.env.LUDO_RESULT_ENDPOINT || '/result';
+    this.resultEndpoint = options?.resultEndpoint || process.env.LUDO_RESULT_ENDPOINT || '/start';
     this.fallbackToMock = options?.fallbackToMock ?? (process.env.LUDO_FALLBACK_TO_MOCK !== 'false');
   }
 
@@ -95,7 +95,7 @@ export class RapidApiLudoProvider implements LudoProvider {
       const match = data.match(/\b\d{6,8}\b/);
       return match ? match[0] : null;
     }
-    
+
     // Check common property names
     const candidate = data.roomCode || data.room_code || data.roomcode || data.code || data.room || data.RoomCode || data.result;
     if (candidate && /^\d{6,8}$/.test(String(candidate).trim())) return String(candidate).trim();
@@ -114,7 +114,7 @@ export class RapidApiLudoProvider implements LudoProvider {
 
   async createRoom(entryFee: number): Promise<RoomResult> {
     console.log(`[RapidAPI Ludo] Requesting room code from ${this.baseUrl}${this.roomEndpoint}`);
-    
+
     const endpointsToTry = [
       this.roomEndpoint,
       '/roomCode',
@@ -215,15 +215,13 @@ export class RapidApiLudoProvider implements LudoProvider {
     console.log(`[RapidAPI Ludo] Checking match result for room code: ${roomCode}`);
 
     const resultEndpoints = [
-      `${this.resultEndpoint}?gameid=${encodeURIComponent(roomCode)}`,
-      `${this.resultEndpoint}?roomcode=${encodeURIComponent(roomCode)}`,
       `${this.resultEndpoint}?roomCode=${encodeURIComponent(roomCode)}`,
-      `/get-result?gameid=${encodeURIComponent(roomCode)}`,
+      `${this.resultEndpoint}?roomcode=${encodeURIComponent(roomCode)}`,
+      `/start?roomCode=${encodeURIComponent(roomCode)}`,
+      `/start?roomcode=${encodeURIComponent(roomCode)}`,
+      `${this.resultEndpoint}?gameid=${encodeURIComponent(roomCode)}`,
+      `/result?roomCode=${encodeURIComponent(roomCode)}`,
       `/get-result?roomcode=${encodeURIComponent(roomCode)}`,
-      `/getresult?gameid=${encodeURIComponent(roomCode)}`,
-      `/getresult?roomcode=${encodeURIComponent(roomCode)}`,
-      `/result?gameid=${encodeURIComponent(roomCode)}`,
-      `/result?roomcode=${encodeURIComponent(roomCode)}`,
       `/One Goti Result?roomcode=${encodeURIComponent(roomCode)}`,
       `/result/${encodeURIComponent(roomCode)}`
     ].filter((v, i, a) => a.indexOf(v) === i);
@@ -246,27 +244,44 @@ export class RapidApiLudoProvider implements LudoProvider {
         }
 
         if (res.ok && json) {
-          console.log(`[RapidAPI Ludo] Received result:`, json);
-          
+          console.log(`[RapidAPI Ludo] Received result from ${ep}:`, json);
+
           // Determine status
           const statusStr = String(json.status || json.gameStatus || json.result || json.state || '').toUpperCase();
-          const isCompleted = statusStr.includes('WIN') || statusStr.includes('COMPLETE') || statusStr.includes('SUCCESS') || statusStr.includes('OVER') || statusStr.includes('FINISHED') || json.winner;
-          const isPending = statusStr.includes('WAIT') || statusStr.includes('PLAY') || statusStr.includes('PENDING') || statusStr.includes('IN_PROGRESS');
+          const winnerRaw = json.winnerId || json.winner || json.winnerPosition || json.winnerIndex || json.data?.winner || json.winningPlayer;
+          
+          const isCompleted = (
+            statusStr.includes('WIN') || 
+            statusStr.includes('COMPLETE') || 
+            statusStr.includes('SUCCESS') || 
+            statusStr.includes('OVER') || 
+            statusStr.includes('FINISHED') || 
+            statusStr.includes('ENDED')
+          ) || Boolean(winnerRaw);
+
+          const isPending = !isCompleted && (
+            statusStr.includes('WAIT') || 
+            statusStr.includes('PLAY') || 
+            statusStr.includes('PENDING') || 
+            statusStr.includes('IN_PROGRESS') ||
+            json.success === true
+          );
 
           if (isCompleted) {
             // Determine winner
             let winner: 'PLAYER_A' | 'PLAYER_B' = 'PLAYER_A';
-            const winnerVal = String(
-              json.winner || json.winnerPosition || json.winnerIndex || 
-              json.data?.winner || json.winningPlayer || ''
-            ).toUpperCase();
-            
+            const winnerVal = String(winnerRaw || '').toUpperCase();
+            const player1Id = String(json.player1?.id || '').toUpperCase();
+            const player1Name = String(json.player1?.name || '').toUpperCase();
+
             if (
-              winnerVal === '2' || 
-              winnerVal === 'PLAYER_B' || 
-              winnerVal === 'PLAYER2' || 
+              winnerVal === '2' ||
+              winnerVal === 'PLAYER_B' ||
+              winnerVal === 'PLAYER2' ||
+              winnerVal === 'PLAYER1' || // In their schema, opponent slot is named 'player1'
               winnerVal === 'OPPONENT' ||
-              winnerVal.includes('2') ||
+              (player1Id && winnerVal === player1Id) ||
+              (player1Name && winnerVal === player1Name) ||
               winnerVal.includes('B')
             ) {
               winner = 'PLAYER_B';
@@ -321,22 +336,13 @@ export class RapidApiLudoProvider implements LudoProvider {
       let data: any = text;
       try {
         data = JSON.parse(text);
-      } catch {}
-
-      const quotaLimit = res.headers.get('x-ratelimit-requests-limit');
-      const quotaRemaining = res.headers.get('x-ratelimit-requests-remaining');
-      const quotaReset = res.headers.get('x-ratelimit-requests-reset');
+      } catch { }
 
       return {
         success: res.ok,
         status: res.status,
         message: res.ok ? 'Connection successful!' : `API responded with status ${res.status}: ${text}`,
-        data,
-        quota: {
-          limit: quotaLimit,
-          remaining: quotaRemaining,
-          resetSeconds: quotaReset
-        }
+        data
       };
     } catch (e: any) {
       return {
@@ -353,14 +359,14 @@ export const LudoKingProvider = RapidApiLudoProvider;
 
 export function getLudoProvider(): LudoProvider {
   const mode = (process.env.LUDO_PROVIDER || 'mock').toLowerCase();
-  
+
   if (mode === 'mock') {
     return new MockLudoProvider();
   }
-  
+
   if (mode === 'rapidapi' || mode === 'ludoking') {
     return new RapidApiLudoProvider();
   }
-  
+
   throw new Error(`Unsupported Ludo provider: ${mode}`);
 }

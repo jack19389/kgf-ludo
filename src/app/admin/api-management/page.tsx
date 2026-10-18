@@ -1,19 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { 
-  Activity, Power, PowerOff, RefreshCw, Server, Webhook, Zap, 
-  CheckCircle2, AlertCircle, Info, Key, Globe, Play, ExternalLink, 
-  Copy, Check, ShieldCheck 
+import {
+  Activity, Power, PowerOff, RefreshCw, Server, Webhook, Zap,
+  CheckCircle2, AlertCircle, Info, Key, Globe, Play, ExternalLink,
+  Copy, Check, ShieldCheck
 } from "lucide-react";
 import toast from "react-hot-toast";
 
 export default function AdminApiManagementPage() {
   const [ludoApiStatus, setLudoApiStatus] = useState(true);
   const [phonepeApiStatus, setPhonepeApiStatus] = useState(true);
-  
+
   // Ludo API credentials state
-  const [apiKey, setApiKey] = useState("b65d3cc03dmsh5e4408fb91af5e1p114459jsncd06d39e25b2");
+  const [apiKey, setApiKey] = useState("8b85450a60msh52b21ae000f22f4p1c84d3jsn49615c852bb2");
   const [apiHost, setApiHost] = useState("ludo-king-api-room-code.p.rapidapi.com");
   const [showKey, setShowKey] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -84,8 +84,14 @@ export default function AdminApiManagementPage() {
       });
       const data = await res.json();
       setLudoTestResponse(data);
-      if (data.success) {
+      if (data.details?.result?.status === 'VERIFIED') {
         toast.success(`Match Result Verified: Winner is ${data.details?.result?.winner || 'VERIFIED'}`);
+      } else if (data.details?.result?.status === 'PENDING') {
+        const liveStatus = data.details?.result?.rawResponse?.status || 'Waiting for players';
+        const botName = data.details?.result?.rawResponse?.owner?.name || 'Ludo King Bot';
+        toast(`Live Table: ${liveStatus} (Host: ${botName})`, {
+          icon: '⏳'
+        });
       } else {
         toast(data.hint || data.details?.result?.rawResponse?.message || "Result pending or unavailable", {
           icon: 'ℹ️'
@@ -108,7 +114,7 @@ export default function AdminApiManagementPage() {
       <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-gray-800 pb-6">
         <div>
           <h2 className="text-3xl font-black text-white flex items-center gap-3">
-            <Activity className="text-neon-purple" size={32} /> 
+            <Activity className="text-neon-purple" size={32} />
             API & Integrations Console
           </h2>
           <p className="text-gray-400 mt-1">
@@ -125,11 +131,11 @@ export default function AdminApiManagementPage() {
       </header>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        
+
         {/* Ludo API Provider Card */}
         <div className="bg-[#14141e] border border-gray-800 rounded-xl p-6 shadow-2xl relative overflow-hidden group space-y-6">
           <div className="absolute top-0 right-0 w-48 h-48 bg-neon-purple/5 rounded-full -mr-16 -mt-16 pointer-events-none group-hover:scale-150 transition-transform duration-500" />
-          
+
           <div className="flex justify-between items-start relative">
             <div className="flex items-center gap-3">
               <div className={`p-3 rounded-xl ${ludoApiStatus ? 'bg-neon-purple/10 text-neon-purple border border-neon-purple/30' : 'bg-red-500/10 text-red-500 border border-red-500/30'}`}>
@@ -153,14 +159,14 @@ export default function AdminApiManagementPage() {
                   <Key size={13} className="text-neon-purple" /> RapidAPI Key
                 </label>
                 <div className="flex items-center gap-2">
-                  <button 
+                  <button
                     type="button"
-                    onClick={() => setShowKey(!showKey)} 
+                    onClick={() => setShowKey(!showKey)}
                     className="text-[11px] text-gray-400 hover:text-white"
                   >
                     {showKey ? "Hide" : "Reveal"}
                   </button>
-                  <button 
+                  <button
                     type="button"
                     onClick={handleCopyKey}
                     className="text-[11px] text-neon-cyan hover:underline flex items-center gap-1"
@@ -170,7 +176,7 @@ export default function AdminApiManagementPage() {
                   </button>
                 </div>
               </div>
-              <input 
+              <input
                 type={showKey ? "text" : "password"}
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
@@ -182,7 +188,7 @@ export default function AdminApiManagementPage() {
               <label className="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1.5 mb-1">
                 <Globe size={13} className="text-neon-cyan" /> RapidAPI Host
               </label>
-              <input 
+              <input
                 type="text"
                 value={apiHost}
                 onChange={(e) => setApiHost(e.target.value)}
@@ -203,7 +209,7 @@ export default function AdminApiManagementPage() {
             </h4>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button 
+              <button
                 type="button"
                 onClick={() => handleTestLudoApi('CREATE_ROOM')}
                 disabled={testingLudo}
@@ -213,7 +219,7 @@ export default function AdminApiManagementPage() {
                 {testingLudo ? "Generating Room..." : "Test Room Generation"}
               </button>
 
-              <button 
+              <button
                 type="button"
                 onClick={() => handleTestLudoApi('TEST_CONNECTION')}
                 disabled={testingLudo}
@@ -230,7 +236,7 @@ export default function AdminApiManagementPage() {
                 Verify Result for Room Code
               </label>
               <div className="flex gap-2">
-                <input 
+                <input
                   type="text"
                   placeholder="Enter 8-digit Room Code"
                   value={testRoomCode}
@@ -253,17 +259,17 @@ export default function AdminApiManagementPage() {
           {/* Test Response Box */}
           {ludoTestResponse && (
             <div className={`p-4 rounded-xl border text-xs space-y-2 ${
-              ludoTestResponse.success 
-                ? 'bg-green-500/10 border-green-500/30 text-green-300' 
+                ludoTestResponse.success || ludoTestResponse.details?.result?.rawResponse?.success
+                ? 'bg-green-500/10 border-green-500/30 text-green-300'
                 : 'bg-yellow-500/10 border-yellow-500/30 text-yellow-300'
-            }`}>
+              }`}>
               <div className="flex items-center justify-between font-bold">
                 <span className="flex items-center gap-1.5">
-                  {ludoTestResponse.success ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
-                  {ludoTestResponse.success ? 'Provider Responded Successfully' : 'RapidAPI Response Status'}
+                  {ludoTestResponse.success || ludoTestResponse.details?.result?.rawResponse?.success ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+                  {ludoTestResponse.success || ludoTestResponse.details?.result?.rawResponse?.success ? 'Live Provider Response' : 'RapidAPI Response Status'}
                 </span>
                 <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-black/40">
-                  {ludoTestResponse.details?.status || (ludoTestResponse.success ? 200 : 'Notice')}
+                  {ludoTestResponse.details?.result?.rawResponse?.status || ludoTestResponse.details?.status || (ludoTestResponse.success ? 200 : 'Notice')}
                 </span>
               </div>
 
@@ -277,9 +283,9 @@ export default function AdminApiManagementPage() {
                     <Info size={16} className="shrink-0 text-neon-pink mt-0.5" />
                     <span className="font-sans leading-relaxed">{ludoTestResponse.hint}</span>
                   </div>
-                  <a 
-                    href={`https://rapidapi.com/hub`} 
-                    target="_blank" 
+                  <a
+                    href={`https://rapidapi.com/hub`}
+                    target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1.5 text-xs text-neon-cyan hover:underline font-bold pt-1"
                   >
@@ -292,15 +298,14 @@ export default function AdminApiManagementPage() {
 
           {/* Enable / Disable Button */}
           <div className="pt-2">
-            <button 
+            <button
               onClick={() => handleToggle('Ludo', ludoApiStatus, setLudoApiStatus)}
-              className={`w-full py-2.5 flex items-center justify-center gap-2 rounded-lg font-bold text-xs transition-colors ${
-                ludoApiStatus 
-                  ? 'bg-red-500/10 text-red-400 border border-red-500/30 hover:bg-red-500 hover:text-white' 
+              className={`w-full py-2.5 flex items-center justify-center gap-2 rounded-lg font-bold text-xs transition-colors ${ludoApiStatus
+                  ? 'bg-red-500/10 text-red-400 border border-red-500/30 hover:bg-red-500 hover:text-white'
                   : 'bg-green-500/10 text-green-400 border border-green-500/30 hover:bg-green-500 hover:text-white'
-              }`}
+                }`}
             >
-              {ludoApiStatus ? <><PowerOff size={16}/> Disable Ludo API Engine</> : <><Power size={16}/> Enable Ludo API Engine</>}
+              {ludoApiStatus ? <><PowerOff size={16} /> Disable Ludo API Engine</> : <><Power size={16} /> Enable Ludo API Engine</>}
             </button>
           </div>
         </div>
@@ -308,7 +313,7 @@ export default function AdminApiManagementPage() {
         {/* PhonePe API Provider Card */}
         <div className="bg-[#14141e] border border-gray-800 rounded-xl p-6 shadow-2xl relative overflow-hidden group space-y-6">
           <div className="absolute top-0 right-0 w-48 h-48 bg-neon-pink/5 rounded-full -mr-16 -mt-16 pointer-events-none group-hover:scale-150 transition-transform duration-500" />
-          
+
           <div className="flex justify-between items-start relative">
             <div className="flex items-center gap-3">
               <div className={`p-3 rounded-xl ${phonepeApiStatus ? 'bg-neon-pink/10 text-neon-pink border border-neon-pink/30' : 'bg-red-500/10 text-red-500 border border-red-500/30'}`}>
@@ -327,7 +332,7 @@ export default function AdminApiManagementPage() {
           <div className="space-y-4 bg-[#0a0a0f] p-4 rounded-xl border border-gray-800">
             <div className="flex justify-between items-center p-3 bg-[#14141e] border border-gray-800 rounded-lg">
               <span className="text-gray-400 text-sm">Webhook Health</span>
-              <span className="font-mono text-green-400 text-sm flex items-center gap-1"><Zap size={14}/> Excellent (Active)</span>
+              <span className="font-mono text-green-400 text-sm flex items-center gap-1"><Zap size={14} /> Excellent (Active)</span>
             </div>
             <div className="flex justify-between items-center p-3 bg-[#14141e] border border-gray-800 rounded-lg">
               <span className="text-gray-400 text-sm">Payment Environment</span>
@@ -340,17 +345,16 @@ export default function AdminApiManagementPage() {
           </div>
 
           <div className="flex gap-4 pt-2">
-            <button 
+            <button
               onClick={() => handleToggle('PhonePe', phonepeApiStatus, setPhonepeApiStatus)}
-              className={`flex-1 py-2.5 flex items-center justify-center gap-2 rounded-lg font-bold text-xs transition-colors ${
-                phonepeApiStatus 
-                  ? 'bg-red-500/10 text-red-400 border border-red-500/30 hover:bg-red-500 hover:text-white' 
+              className={`flex-1 py-2.5 flex items-center justify-center gap-2 rounded-lg font-bold text-xs transition-colors ${phonepeApiStatus
+                  ? 'bg-red-500/10 text-red-400 border border-red-500/30 hover:bg-red-500 hover:text-white'
                   : 'bg-green-500/10 text-green-400 border border-green-500/30 hover:bg-green-500 hover:text-white'
-              }`}
+                }`}
             >
-              {phonepeApiStatus ? <><PowerOff size={16}/> Disable Gateway</> : <><Power size={16}/> Enable Gateway</>}
+              {phonepeApiStatus ? <><PowerOff size={16} /> Disable Gateway</> : <><Power size={16} /> Enable Gateway</>}
             </button>
-            <button 
+            <button
               onClick={() => handleTestPing('PhonePe Gateway')}
               className="flex-1 py-2.5 flex items-center justify-center gap-2 bg-gray-800 text-white rounded-lg hover:bg-gray-700 font-bold text-xs border border-gray-700 transition-colors"
             >

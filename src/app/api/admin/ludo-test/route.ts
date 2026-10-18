@@ -25,7 +25,7 @@ async function handleTest(req: NextRequest) {
     const action = body.action || 'TEST_CONNECTION';
     const testRoomCode = body.roomCode || '12345678';
 
-    const provider = customKey 
+    const provider = customKey
       ? new RapidApiLudoProvider({ apiKey: customKey, apiHost: customHost })
       : getLudoProvider();
 
@@ -86,8 +86,6 @@ async function handleTest(req: NextRequest) {
     let hint = undefined;
     if (testResult.status === 403 || String(testResult.message || '').includes('403') || String(testResult.message || '').includes('not subscribed')) {
       hint = 'RapidAPI 403 Forbidden: Your API key is set, but you must click "Subscribe to Test" (or select a plan) on rapidapi.com for this specific API using your RapidAPI account.';
-    } else if (testResult.status === 429 || String(testResult.message || '').includes('429') || String(testResult.message || '').includes('exceeded') || String(testResult.message || '').includes('quota')) {
-      hint = 'RapidAPI 429 Quota Exceeded: Your key is valid and connected to "ludo-king-api-room-code", but the Free/Basic plan quota (10 requests/mo) has been exhausted. Upgrade your plan on RapidAPI or use a secondary free RapidAPI account to continue live testing.';
     }
 
     return NextResponse.json({
