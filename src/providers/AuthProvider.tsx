@@ -12,7 +12,7 @@ interface UserProfile {
   photoURL?: string;
   balance: number;
   lockedBalance: number;
-  role: 'USER' | 'ADMIN' | 'REVIEWER';
+  role: 'USER' | 'ADMIN' | 'REVIEWER' | 'SUPER_ADMIN';
   createdAt: number;
 }
 
