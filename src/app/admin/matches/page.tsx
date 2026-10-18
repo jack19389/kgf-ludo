@@ -190,6 +190,17 @@ export default function AdminMatchesPage() {
                   </td>
                   <td className="px-6 py-4 text-right">
                     <div className="flex justify-end gap-2">
+                      {(match.screenshotUrl || match.winnerProofUrl) && (
+                        <a 
+                          href={match.screenshotUrl || match.winnerProofUrl} 
+                          target="_blank" 
+                          rel="noreferrer"
+                          className="px-2.5 py-1.5 bg-neon-purple/20 hover:bg-neon-purple/30 text-neon-purple border border-neon-purple/40 rounded transition-colors text-xs font-bold flex items-center gap-1"
+                          title="View Uploaded Winning Proof"
+                        >
+                          <FileText size={14} className="text-neon-pink" /> Proof
+                        </a>
+                      )}
                       <button 
                         onClick={() => handleAction("View Logs", match.id)}
                         className="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-white rounded transition-colors text-xs font-bold flex items-center gap-1"

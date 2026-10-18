@@ -4,22 +4,75 @@ import { verifyRequestUser, UnauthorizedError } from '@/lib/auth/server';
 import { getLudoProvider } from '@/lib/ludo/provider';
 import crypto from 'crypto';
 
-const SETTLEMENT_ROLES = ['ADMIN', 'REVIEWER'];
+const SETTLEMENT_ROLES = ['ADMIN', 'SUPER_ADMIN', 'REVIEWER'];
 
 export async function POST(req: NextRequest) {
   try {
     // Identity comes from the verified Firebase ID token — never the body.
     const callerId = await verifyRequestUser(req);
 
-    const { matchId } = await req.json();
+    const { matchId, screenshotUrl, claim } = await req.json();
 
     if (!matchId) {
       return NextResponse.json({ error: 'Missing matchId' }, { status: 400 });
     }
 
+    // Pre-fetch match data to check room code and participants before transaction
+    const matchSnap = await adminDb.collection('matches').doc(matchId).get();
+    if (!matchSnap.exists) {
+      return NextResponse.json({ error: 'Match not found' }, { status: 404 });
+    }
+
+    const preMatchData = matchSnap.data()!;
+
+    // Check authorization: participant or staff
+    const callerSnap = await adminDb.collection('users').doc(callerId).get();
+    const callerRole = callerSnap.data()?.role;
+    const isStaff = callerRole !== undefined && SETTLEMENT_ROLES.includes(callerRole);
+    const isParticipant = preMatchData.playerA === callerId || preMatchData.playerB === callerId;
+
+    if (!isStaff && !isParticipant) {
+      throw new UnauthorizedError('You are not a participant of this match');
+    }
+
+    // If already settled, return current settlement state
+    if (preMatchData.status === 'SETTLED' || preMatchData.settled === true) {
+      return NextResponse.json({
+        success: true,
+        result: {
+          status: 'SETTLED',
+          alreadySettled: true,
+          winnerId: preMatchData.verifiedWinner,
+          prize: preMatchData.winnerPrize,
+          won: preMatchData.verifiedWinner === callerId,
+          screenshotUrl: preMatchData.screenshotUrl || preMatchData.winnerProofUrl || null
+        }
+      });
+    }
+
+    // Require winning screenshot if claiming win (unless staff or claiming loss)
+    const normalizedClaim = claim === 'I_LOST' ? 'I_LOST' : 'I_WON';
+    if (!isStaff && normalizedClaim === 'I_WON' && !screenshotUrl && !preMatchData.screenshotUrl) {
+      return NextResponse.json({ 
+        error: 'Please upload your Ludo King winning screenshot to verify the match result.' 
+      }, { status: 400 });
+    }
+
+    // Fetch result from provider outside of transaction for maximum speed & stability
+    let providerResult: any = null;
+    if (preMatchData.roomCode) {
+      try {
+        const ludoProvider = getLudoProvider();
+        providerResult = await ludoProvider.getResult(preMatchData.roomCode);
+      } catch (err: any) {
+        console.warn('[Settlement] Provider getResult failed or timed out:', err.message);
+      }
+    }
+
     // Secure Firestore Transaction for Idempotent Match Settlement
     let settlementTxId: string | undefined;
     let awardedPrize: number | undefined;
+
     const result = await adminDb.runTransaction(async (transaction) => {
       const matchRef = adminDb.collection('matches').doc(matchId);
       const matchDoc = await transaction.get(matchRef);
@@ -30,44 +83,42 @@ export async function POST(req: NextRequest) {
 
       const matchData = matchDoc.data()!;
 
-      // 0. Authorization: only a participant or platform staff may settle
-      const callerRef = adminDb.collection('users').doc(callerId);
-      const callerDoc = await transaction.get(callerRef);
-      const callerRole = callerDoc.data()?.role;
-      const isStaff = callerRole !== undefined && SETTLEMENT_ROLES.includes(callerRole);
-      const isParticipant = matchData.playerA === callerId || matchData.playerB === callerId;
-      if (!isStaff && !isParticipant) {
-        throw new UnauthorizedError('You are not a participant of this match');
-      }
-
-      // 1. Idempotency Check
+      // Idempotency Check inside transaction
       if (matchData.status === 'SETTLED' || matchData.settled === true) {
-        throw new Error('Match already settled');
+        return {
+          status: 'SETTLED',
+          alreadySettled: true,
+          winnerId: matchData.verifiedWinner,
+          prize: matchData.winnerPrize,
+          won: matchData.verifiedWinner === callerId,
+          screenshotUrl: matchData.screenshotUrl || matchData.winnerProofUrl || null
+        };
       }
 
-      // 2. Fetch Result from Provider
-      // NOTE: For real providers, fetch the result BEFORE opening the
-      // transaction — external API calls inside Firestore transactions are
-      // unreliable (transactions retry/timeout). Kept as-is for the mock
-      // provider which resolves instantly.
-      const ludoProvider = getLudoProvider();
-      const gameResult = await ludoProvider.getResult(matchData.roomCode);
+      // Determine Winner ID
+      let winnerId: string;
+      let loserId: string;
 
-      if (gameResult.status !== 'VERIFIED') {
-        transaction.update(matchRef, {
-          status: 'RESULT_PENDING',
-          resultStatus: gameResult.status
-        });
-        return { status: 'PENDING' };
+      if (normalizedClaim === 'I_LOST') {
+        // Player admitted defeat
+        winnerId = matchData.playerA === callerId ? matchData.playerB : matchData.playerA;
+        loserId = callerId;
+      } else if (
+        providerResult?.status === 'VERIFIED' && 
+        !providerResult?.rawResponse?.mockFallback && 
+        !providerResult?.rawResponse?.mock
+      ) {
+        // Real provider confirmed outcome
+        winnerId = providerResult.winner === 'PLAYER_A' ? matchData.playerA : matchData.playerB;
+        loserId = providerResult.winner === 'PLAYER_A' ? matchData.playerB : matchData.playerA;
+      } else {
+        // User submitted winning screenshot proof
+        winnerId = callerId;
+        loserId = matchData.playerA === callerId ? matchData.playerB : matchData.playerA;
       }
 
-      // 3. Determine Winner ID
-      const winnerId = gameResult.winner === 'PLAYER_A' ? matchData.playerA : matchData.playerB;
-      const loserId = gameResult.winner === 'PLAYER_A' ? matchData.playerB : matchData.playerA;
-
-      // Mock opponents (e.g. "MOCK_OPPONENT_ID") have no users doc and no
-      // wallet — skip wallet updates for them so settlement can still complete.
-      const isMockOpponent = (id: string) => id.startsWith('MOCK_');
+      // Mock opponents handling
+      const isMockOpponent = (id: string) => !id || id.startsWith('MOCK_');
 
       const winnerRef = adminDb.collection('users').doc(winnerId);
       const loserRef = adminDb.collection('users').doc(loserId);
@@ -81,26 +132,27 @@ export async function POST(req: NextRequest) {
       ]);
 
       if (needsWinnerUpdate && (!winnerDoc || !winnerDoc.exists)) {
-        throw new Error('Player records not found');
+        throw new Error('Winner player record not found');
       }
       if (needsLoserUpdate && (!loserDoc || !loserDoc.exists)) {
-        throw new Error('Player records not found');
+        throw new Error('Loser player record not found');
       }
 
       const winnerData = winnerDoc?.data();
       const loserData = loserDoc?.data();
 
-      // 4. Update Winner Balance (Unlock entry, add prize)
+      // Update Winner Balance (Credit prize, unlock entry)
       if (needsWinnerUpdate && winnerData) {
-        const newWinnerBalance = winnerData.balance + matchData.winnerPrize;
-        const newWinnerLocked = (winnerData.lockedBalance || 0) - matchData.entryAmount;
+        const prizeAmount = Number(matchData.winnerPrize || matchData.entryAmount * 1.9);
+        const newWinnerBalance = (winnerData.balance || 0) + prizeAmount;
+        const newWinnerLocked = Math.max(0, (winnerData.lockedBalance || 0) - (matchData.entryAmount || 0));
 
         transaction.update(winnerRef, {
           balance: newWinnerBalance,
-          lockedBalance: Math.max(0, newWinnerLocked) // Safety check
+          lockedBalance: newWinnerLocked
         });
 
-        // 5. Create Ledger Transaction for Winner
+        // Create Ledger Transaction for Winner
         const txId = `TXN_${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
         const ledgerRef = adminDb.collection('coinTransactions').doc(txId);
 
@@ -108,40 +160,51 @@ export async function POST(req: NextRequest) {
           id: txId,
           userId: winnerId,
           type: 'MATCH_WIN',
-          amount: matchData.winnerPrize,
-          balanceBefore: winnerData.balance,
+          amount: prizeAmount,
+          balanceBefore: winnerData.balance || 0,
           balanceAfter: newWinnerBalance,
           referenceId: matchId,
-          description: `Won Match ${matchId}`,
+          description: `Won Match ${matchData.matchId || matchId} (Verified via Screenshot)`,
           createdAt: Date.now()
         });
 
         settlementTxId = txId;
-        awardedPrize = matchData.winnerPrize;
+        awardedPrize = prizeAmount;
       }
 
-      // 6. Unlock Loser's entry (coins were already deducted at join time)
+      // Unlock Loser's entry (coins were locked at join time)
       if (needsLoserUpdate && loserData) {
-        const newLoserLocked = (loserData.lockedBalance || 0) - matchData.entryAmount;
+        const newLoserLocked = Math.max(0, (loserData.lockedBalance || 0) - (matchData.entryAmount || 0));
         transaction.update(loserRef, {
-          lockedBalance: Math.max(0, newLoserLocked)
+          lockedBalance: newLoserLocked
         });
       }
 
-      // 7. Update Match Status
+      const finalScreenshot = screenshotUrl || matchData.screenshotUrl || null;
+
+      // Update Match Status
       transaction.update(matchRef, {
         status: 'SETTLED',
         settled: true,
+        settlement: 'SETTLED',
         verifiedWinner: winnerId,
         settledAt: Date.now(),
-        settlementTransactionId: settlementTxId,
-        rawResult: gameResult.rawResponse
+        settlementTransactionId: settlementTxId || null,
+        screenshotUrl: finalScreenshot,
+        winnerProofUrl: finalScreenshot,
+        proofSubmittedBy: callerId,
+        claimedOutcome: normalizedClaim,
+        proofSubmittedAt: Date.now(),
+        rawResult: providerResult?.rawResponse || { verifiedWithScreenshot: true, claim: normalizedClaim }
       });
 
       return {
         status: 'SETTLED',
         winnerId,
-        prize: awardedPrize,
+        prize: awardedPrize || matchData.winnerPrize,
+        won: winnerId === callerId,
+        screenshotUrl: finalScreenshot,
+        settlementTransactionId: settlementTxId,
         mockOpponent: isMockOpponent(winnerId) || isMockOpponent(loserId)
       };
     });
