@@ -97,18 +97,18 @@ export class RapidApiLudoProvider implements LudoProvider {
     }
     
     // Check common property names
-    const candidate = data.roomCode || data.room_code || data.roomcode || data.code || data.room || data.RoomCode;
-    if (candidate) return String(candidate).trim();
+    const candidate = data.roomCode || data.room_code || data.roomcode || data.code || data.room || data.RoomCode || data.result;
+    if (candidate && /^\d{6,8}$/.test(String(candidate).trim())) return String(candidate).trim();
 
     // Check nested in data object
     if (data.data) {
-      const nested = data.data.roomCode || data.data.room_code || data.data.roomcode || data.data.code || data.data.room;
-      if (nested) return String(nested).trim();
+      const nested = data.data.roomCode || data.data.room_code || data.data.roomcode || data.data.code || data.data.room || data.data.result;
+      if (nested && /^\d{6,8}$/.test(String(nested).trim())) return String(nested).trim();
     }
 
     // Check JSON stringified search
     const str = JSON.stringify(data);
-    const match = str.match(/"(?:roomCode|room_code|roomcode|code)":\s*"*(\d{6,8})"*|\b(\d{6,8})\b/i);
+    const match = str.match(/"(?:roomCode|room_code|roomcode|code|room)":\s*"*(\d{6,8})"*|\b(\d{6,8})\b/i);
     return match ? (match[1] || match[2]) : null;
   }
 
@@ -118,9 +118,12 @@ export class RapidApiLudoProvider implements LudoProvider {
     const endpointsToTry = [
       this.roomEndpoint,
       '/get-room-code',
+      '/classic-room-code',
+      '/quick-room-code',
       '/createroom',
       '/create-room',
-      '/roomcode'
+      '/roomcode',
+      '/room-code'
     ].filter((v, i, a) => a.indexOf(v) === i);
 
     let lastError: any = null;
@@ -210,10 +213,16 @@ export class RapidApiLudoProvider implements LudoProvider {
     console.log(`[RapidAPI Ludo] Checking match result for room code: ${roomCode}`);
 
     const resultEndpoints = [
+      `${this.resultEndpoint}?gameid=${encodeURIComponent(roomCode)}`,
       `${this.resultEndpoint}?roomcode=${encodeURIComponent(roomCode)}`,
       `${this.resultEndpoint}?roomCode=${encodeURIComponent(roomCode)}`,
-      `/One Goti Result?roomcode=${encodeURIComponent(roomCode)}`,
+      `/get-result?gameid=${encodeURIComponent(roomCode)}`,
+      `/get-result?roomcode=${encodeURIComponent(roomCode)}`,
       `/getresult?gameid=${encodeURIComponent(roomCode)}`,
+      `/getresult?roomcode=${encodeURIComponent(roomCode)}`,
+      `/result?gameid=${encodeURIComponent(roomCode)}`,
+      `/result?roomcode=${encodeURIComponent(roomCode)}`,
+      `/One Goti Result?roomcode=${encodeURIComponent(roomCode)}`,
       `/result/${encodeURIComponent(roomCode)}`
     ].filter((v, i, a) => a.indexOf(v) === i);
 
@@ -238,16 +247,26 @@ export class RapidApiLudoProvider implements LudoProvider {
           console.log(`[RapidAPI Ludo] Received result:`, json);
           
           // Determine status
-          const statusStr = String(json.status || json.gameStatus || json.result || '').toUpperCase();
-          const isCompleted = statusStr.includes('WIN') || statusStr.includes('COMPLETE') || statusStr.includes('SUCCESS') || statusStr.includes('OVER');
-          const isPending = statusStr.includes('WAIT') || statusStr.includes('PLAY') || statusStr.includes('PENDING');
+          const statusStr = String(json.status || json.gameStatus || json.result || json.state || '').toUpperCase();
+          const isCompleted = statusStr.includes('WIN') || statusStr.includes('COMPLETE') || statusStr.includes('SUCCESS') || statusStr.includes('OVER') || statusStr.includes('FINISHED') || json.winner;
+          const isPending = statusStr.includes('WAIT') || statusStr.includes('PLAY') || statusStr.includes('PENDING') || statusStr.includes('IN_PROGRESS');
 
           if (isCompleted) {
             // Determine winner
             let winner: 'PLAYER_A' | 'PLAYER_B' = 'PLAYER_A';
-            const winnerVal = String(json.winner || json.winnerPosition || json.winnerIndex || '').toUpperCase();
+            const winnerVal = String(
+              json.winner || json.winnerPosition || json.winnerIndex || 
+              json.data?.winner || json.winningPlayer || ''
+            ).toUpperCase();
             
-            if (winnerVal === '2' || winnerVal === 'PLAYER_B' || winnerVal === 'PLAYER2' || winnerVal === 'OPPONENT') {
+            if (
+              winnerVal === '2' || 
+              winnerVal === 'PLAYER_B' || 
+              winnerVal === 'PLAYER2' || 
+              winnerVal === 'OPPONENT' ||
+              winnerVal.includes('2') ||
+              winnerVal.includes('B')
+            ) {
               winner = 'PLAYER_B';
             } else {
               winner = 'PLAYER_A';
