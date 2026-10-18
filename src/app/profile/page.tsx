@@ -1,7 +1,7 @@
 "use client";
 
 import { useAuth } from "@/providers/AuthProvider";
-import { User as UserIcon, Shield, Calendar, Phone, Camera, Edit2, X, Check } from "lucide-react";
+import { User as UserIcon, Calendar, Phone, Camera, Edit2, X, Check } from "lucide-react";
 import { CldUploadWidget } from "next-cloudinary";
 import Image from "next/image";
 import toast from "react-hot-toast";
@@ -137,12 +137,7 @@ export default function ProfilePage() {
               </div>
               
               <div className="bg-gray-800/30 p-4 rounded-xl border border-gray-800">
-                <p className="text-gray-400 text-sm flex items-center gap-2 mb-1"><Shield size={14}/> User ID</p>
-                <p className="font-mono text-xs">{profile?.uid}</p>
-              </div>
-              
-              <div className="bg-gray-800/30 p-4 rounded-xl border border-gray-800 md:col-span-2">
-                <p className="text-gray-400 text-sm flex items-center gap-2 mb-1"><Calendar size={14}/> Joined</p>
+                <p className="text-gray-400 text-sm flex items-center gap-2 mb-1"><Calendar size={14}/> Member Since</p>
                 <p className="font-semibold">
                   {profile?.createdAt ? new Date(profile.createdAt).toLocaleDateString() : "N/A"}
                 </p>

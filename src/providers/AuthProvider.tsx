@@ -77,7 +77,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           const newProfile: UserProfile = {
             uid: firebaseUser.uid,
             phoneNumber: firebaseUser.phoneNumber,
-            displayName: "Player " + firebaseUser.uid.substring(0, 5),
+            displayName: "Player " + Math.floor(1000 + Math.random() * 9000),
             balance: 0,
             lockedBalance: 0,
             role: 'USER',
