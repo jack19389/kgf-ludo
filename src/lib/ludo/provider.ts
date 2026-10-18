@@ -74,9 +74,9 @@ export class RapidApiLudoProvider implements LudoProvider {
     fallbackToMock?: boolean;
   }) {
     this.apiKey = options?.apiKey || process.env.LUDO_API_KEY || process.env.RAPIDAPI_KEY || '';
-    this.apiHost = options?.apiHost || process.env.LUDO_API_HOST || process.env.RAPIDAPI_HOST || 'ludo-king-room-code-api.p.rapidapi.com';
+    this.apiHost = options?.apiHost || process.env.LUDO_API_HOST || process.env.RAPIDAPI_HOST || 'ludo-king-api-room-code.p.rapidapi.com';
     this.baseUrl = (options?.baseUrl || process.env.LUDO_API_BASE_URL || `https://${this.apiHost}`).replace(/\/$/, '');
-    this.roomEndpoint = options?.roomEndpoint || process.env.LUDO_ROOM_ENDPOINT || '/get-room-code';
+    this.roomEndpoint = options?.roomEndpoint || process.env.LUDO_ROOM_ENDPOINT || '/roomCode';
     this.resultEndpoint = options?.resultEndpoint || process.env.LUDO_RESULT_ENDPOINT || '/result';
     this.fallbackToMock = options?.fallbackToMock ?? (process.env.LUDO_FALLBACK_TO_MOCK !== 'false');
   }
@@ -117,12 +117,14 @@ export class RapidApiLudoProvider implements LudoProvider {
     
     const endpointsToTry = [
       this.roomEndpoint,
+      '/roomCode',
+      '/roomcode',
       '/get-room-code',
+      '/getroomcode',
       '/classic-room-code',
       '/quick-room-code',
       '/createroom',
       '/create-room',
-      '/roomcode',
       '/room-code'
     ].filter((v, i, a) => a.indexOf(v) === i);
 
@@ -321,11 +323,20 @@ export class RapidApiLudoProvider implements LudoProvider {
         data = JSON.parse(text);
       } catch {}
 
+      const quotaLimit = res.headers.get('x-ratelimit-requests-limit');
+      const quotaRemaining = res.headers.get('x-ratelimit-requests-remaining');
+      const quotaReset = res.headers.get('x-ratelimit-requests-reset');
+
       return {
         success: res.ok,
         status: res.status,
         message: res.ok ? 'Connection successful!' : `API responded with status ${res.status}: ${text}`,
-        data
+        data,
+        quota: {
+          limit: quotaLimit,
+          remaining: quotaRemaining,
+          resetSeconds: quotaReset
+        }
       };
     } catch (e: any) {
       return {

@@ -14,7 +14,7 @@ export default function AdminApiManagementPage() {
   
   // Ludo API credentials state
   const [apiKey, setApiKey] = useState("b65d3cc03dmsh5e4408fb91af5e1p114459jsncd06d39e25b2");
-  const [apiHost, setApiHost] = useState("ludo-king-room-code-api.p.rapidapi.com");
+  const [apiHost, setApiHost] = useState("ludo-king-api-room-code.p.rapidapi.com");
   const [showKey, setShowKey] = useState(false);
   const [copied, setCopied] = useState(false);
 
