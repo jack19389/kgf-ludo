@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { 
   Search, UserX, ShieldAlert, CheckCircle, MoreVertical, Coins, 
   Filter, UserCheck, PlaySquare, FileText, MailPlus, Trash2, 
-  RefreshCw, AlertTriangle, Loader2 
+  RefreshCw, AlertTriangle, Loader2, Copy 
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { useAuth } from "@/providers/AuthProvider";
@@ -327,7 +327,23 @@ export default function AdminUsersPage() {
                       />
                       <div>
                         <p className="font-bold">{user.displayName || user.fullName || "Player"}</p>
-                        <p className="text-xs text-gray-500 font-mono mt-0.5">{user.id}</p>
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <span className="text-[11px] text-gray-400 font-mono bg-black/40 px-1.5 py-0.5 rounded border border-gray-800 select-all" title="User UID">
+                            UID: {user.id}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigator.clipboard.writeText(user.id);
+                              toast.success("User UID copied!");
+                            }}
+                            className="text-gray-500 hover:text-neon-cyan p-0.5 transition-colors"
+                            title="Copy UID"
+                          >
+                            <Copy size={12} />
+                          </button>
+                        </div>
                       </div>
                     </td>
                     <td className="px-6 py-4 font-mono">

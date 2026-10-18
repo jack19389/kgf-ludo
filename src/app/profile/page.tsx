@@ -1,7 +1,7 @@
 "use client";
 
 import { useAuth } from "@/providers/AuthProvider";
-import { User as UserIcon, Calendar, Phone, Camera, Edit2, X, Check } from "lucide-react";
+import { User as UserIcon, Calendar, Phone, Camera, Edit2, X, Check, Shield, Copy } from "lucide-react";
 import { CldUploadWidget } from "next-cloudinary";
 import Image from "next/image";
 import toast from "react-hot-toast";
@@ -9,6 +9,7 @@ import { useState } from "react";
 
 export default function ProfilePage() {
   const { profile, user } = useAuth();
+  const isAdmin = profile?.role === 'ADMIN' || profile?.role === 'SUPER_ADMIN';
   
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState("");
@@ -142,6 +143,32 @@ export default function ProfilePage() {
                   {profile?.createdAt ? new Date(profile.createdAt).toLocaleDateString() : "N/A"}
                 </p>
               </div>
+
+              {/* Admin-Only UID Card */}
+              {isAdmin && (
+                <div className="bg-neon-purple/10 border border-neon-purple/30 p-4 rounded-xl md:col-span-2">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <p className="text-neon-purple text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 mb-1">
+                        <Shield size={14} /> User UID (Admin Visibility Only)
+                      </p>
+                      <p className="font-mono text-xs text-gray-300 select-all break-all">{profile?.uid}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (profile?.uid) {
+                          navigator.clipboard.writeText(profile.uid);
+                          toast.success("UID copied to clipboard!");
+                        }
+                      }}
+                      className="px-3 py-1.5 text-xs font-bold bg-neon-purple/20 text-neon-purple hover:bg-neon-purple hover:text-black rounded-lg transition-colors flex items-center gap-1.5 self-start sm:self-center border border-neon-purple/40"
+                    >
+                      <Copy size={13} /> Copy UID
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
 

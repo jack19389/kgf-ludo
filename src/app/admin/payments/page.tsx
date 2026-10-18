@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { CreditCard, CheckCircle, XCircle, Search, Clock, Image as ImageIcon, Undo2, Settings } from "lucide-react";
+import { CreditCard, CheckCircle, XCircle, Search, Clock, Image as ImageIcon, Undo2, Settings, Copy } from "lucide-react";
 import toast from "react-hot-toast";
 import { useAuth } from "@/providers/AuthProvider";
 
@@ -182,7 +182,23 @@ export default function AdminPaymentsPage() {
                 <tr key={p.id} className="hover:bg-gray-800/30 transition-colors">
                   <td className="px-6 py-4">
                     <div className="font-bold text-white">{usersMap[p.userId]?.displayName || p.userName || "Unknown"}</div>
-                    <div className="text-xs text-gray-500 mt-1">{usersMap[p.userId]?.phoneNumber || usersMap[p.userId]?.phone || p.userPhone}</div>
+                    <div className="text-xs text-gray-500 mt-0.5">{usersMap[p.userId]?.phoneNumber || usersMap[p.userId]?.phone || p.userPhone}</div>
+                    <div className="flex items-center gap-1.5 mt-1">
+                      <span className="text-[11px] text-gray-400 font-mono bg-black/40 px-1.5 py-0.5 rounded border border-gray-800 select-all" title="User UID">
+                        UID: {p.userId}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(p.userId);
+                          toast.success("User UID copied!");
+                        }}
+                        className="text-gray-500 hover:text-neon-cyan p-0.5 transition-colors"
+                        title="Copy UID"
+                      >
+                        <Copy size={11} />
+                      </button>
+                    </div>
                   </td>
                   <td className="px-6 py-4">
                     <div className="text-sm">Req Coins: <span className="font-bold text-white">🪙 {p.requestedCoins}</span></div>
