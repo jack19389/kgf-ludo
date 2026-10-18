@@ -522,8 +522,6 @@ export default function MatchesPage() {
             historyMatches.map((match) => {
               const isCancelled = match.status === 'CANCELLED';
               const won = match.verifiedWinner === user?.uid;
-              const hasScreenshot = Boolean(match.screenshotUrl || match.winnerProofUrl);
-              const proofImg = match.screenshotUrl || match.winnerProofUrl;
 
               return (
                 <motion.div 
@@ -531,7 +529,7 @@ export default function MatchesPage() {
                   whileInView={{ opacity: 1, y: 0 }}
                   viewport={{ once: true }}
                   key={match.id} 
-                  className="glass-card p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 opacity-80 hover:opacity-100 transition-all cursor-default"
+                  className="glass-card p-6 flex justify-between items-center gap-4 opacity-80 hover:opacity-100 transition-all cursor-default"
                 >
                   <div className="flex items-center gap-4">
                     <div className="w-12 h-12 rounded-full bg-gray-800 flex items-center justify-center shrink-0">
@@ -544,14 +542,7 @@ export default function MatchesPage() {
                       )}
                     </div>
                     <div>
-                      <div className="flex items-center gap-2">
-                        <p className="font-bold text-white">Match {match.matchId}</p>
-                        {match.roomCode && (
-                          <span className="text-xs font-mono text-gray-400 bg-black/40 px-2 py-0.5 rounded border border-gray-700">
-                            Room: {match.roomCode}
-                          </span>
-                        )}
-                      </div>
+                      <p className="font-bold text-white">Match {match.matchId}</p>
                       <p className="text-sm text-gray-400 mt-0.5">
                         {isCancelled
                           ? `🪙 ${match.entryAmount} Refunded (${match.cancelReason === 'USER_CANCELLED' ? 'Cancelled by you' : 'No opponent joined in 2m'})`
@@ -560,25 +551,13 @@ export default function MatchesPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-4 self-end sm:self-center">
-                    {hasScreenshot && (
-                      <button
-                        onClick={() => setPreviewImage(proofImg)}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neon-purple/10 border border-neon-purple/30 text-neon-purple hover:bg-neon-purple hover:text-white transition-all text-xs font-bold"
-                        title="View Winning Proof Screenshot"
-                      >
-                        <ImageIcon size={14} /> View Proof
-                      </button>
-                    )}
-
-                    <div className="text-right">
-                      <p className={`font-bold ${isCancelled ? 'text-amber-400' : won ? 'text-green-400' : 'text-red-400'}`}>
-                        {isCancelled ? 'REFUNDED' : won ? 'WON' : 'LOST'}
-                      </p>
-                      <p className="text-xs text-gray-500 mt-1">
-                        {new Date(match.createdAt).toLocaleDateString()}
-                      </p>
-                    </div>
+                  <div className="text-right">
+                    <p className={`font-bold ${isCancelled ? 'text-amber-400' : won ? 'text-green-400' : 'text-red-400'}`}>
+                      {isCancelled ? 'REFUNDED' : won ? 'WON' : 'LOST'}
+                    </p>
+                    <p className="text-xs text-gray-500 mt-1">
+                      {new Date(match.createdAt).toLocaleDateString()}
+                    </p>
                   </div>
                 </motion.div>
               );
