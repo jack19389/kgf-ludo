@@ -30,21 +30,31 @@ export async function GET(req: NextRequest) {
         recordedReferenceIds.add(data.referenceId);
       }
 
-      // Sanitize referenceId and description so NO admin UID is ever exposed
+      // Sanitize referenceId, description, and type so NO admin UID or admin reference is ever exposed
       let safeReferenceId = data.referenceId || id;
-      if (typeof safeReferenceId === 'string' && safeReferenceId.startsWith('ADMIN_')) {
-        safeReferenceId = `ADJ_${id.slice(-6).toUpperCase()}`;
+      if (typeof safeReferenceId === 'string' && (safeReferenceId.startsWith('ADMIN_') || safeReferenceId.toLowerCase().includes('admin'))) {
+        safeReferenceId = `TXN_${id.slice(-8).toUpperCase()}`;
       }
 
       let safeDescription = data.description || 'Wallet Transaction';
-      if (typeof safeDescription === 'string' && safeDescription.includes('ADMIN_')) {
-        safeDescription = safeDescription.replace(/ADMIN_[A-Za-z0-9_-]+/g, 'Admin Adjustment');
+      if (typeof safeDescription === 'string') {
+        safeDescription = safeDescription
+          .replace(/ADMIN_[A-Za-z0-9_-]+/gi, 'Wallet Adjustment')
+          .replace(/dev-admin[A-Za-z0-9_-]*/gi, '')
+          .replace(/by Admin/gi, '')
+          .replace(/Admin Refund/gi, 'Match Refund')
+          .trim();
       }
+
+      let safeType = data.type || 'ADJUSTMENT';
+      if (safeType === 'ADMIN_ADD') safeType = 'BONUS';
+      if (safeType === 'ADMIN_DEDUCT') safeType = 'ADJUSTMENT';
+      if (safeType === 'ADMIN_REVERSAL') safeType = 'REVERSAL';
 
       transactions.push({
         id,
         userId: data.userId,
-        type: data.type || 'ADJUSTMENT',
+        type: safeType,
         amount: data.amount,
         balanceBefore: data.balanceBefore ?? null,
         balanceAfter: data.balanceAfter ?? null,

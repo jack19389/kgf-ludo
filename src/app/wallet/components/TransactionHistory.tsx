@@ -92,29 +92,35 @@ export default function TransactionHistory({ onDepositClick }: { onDepositClick?
   }, [user, fetchTransactions]);
 
   const getSafeReferenceId = (ref?: string, fallbackId?: string) => {
-    let safe = ref || fallbackId || "";
-    if (safe.startsWith("ADMIN_")) {
-      safe = `ADJ_${(fallbackId || safe).slice(-6).toUpperCase()}`;
+    const raw = ref || fallbackId || "";
+    if (!raw || raw.toLowerCase().includes("admin") || raw.toLowerCase().includes("user")) {
+      return `TXN_${(fallbackId || raw || "000000").slice(-8).toUpperCase()}`;
     }
-    return safe;
+    return raw;
   };
 
   const getSafeDescription = (desc?: string) => {
-    if (!desc) return "";
-    return desc.replace(/ADMIN_[A-Za-z0-9_-]+/g, "Admin Adjustment");
+    if (!desc) return "Wallet Transaction";
+    return desc
+      .replace(/ADMIN_[A-Za-z0-9_-]+/gi, "Wallet Adjustment")
+      .replace(/dev-admin[A-Za-z0-9_-]*/gi, "")
+      .replace(/by Admin/gi, "")
+      .replace(/Admin /gi, "")
+      .replace(/\(\s*\)/g, "")
+      .trim();
   };
 
   const handleCopyId = (rawId: string, fallbackId?: string) => {
     const safeId = getSafeReferenceId(rawId, fallbackId);
     navigator.clipboard.writeText(safeId);
     setCopiedId(safeId);
-    toast.success("Reference ID copied!");
+    toast.success("Transaction ID copied!");
     setTimeout(() => setCopiedId(null), 2000);
   };
 
   const filteredTransactions = transactions.filter((tx) => {
-    if (filter === "DEPOSITS") return tx.type === "DEPOSIT" || tx.type === "ADMIN_ADD";
-    if (filter === "WITHDRAWALS") return tx.type === "WITHDRAW" || tx.type === "ADMIN_DEDUCT" || tx.type === "ADMIN_REVERSAL";
+    if (filter === "DEPOSITS") return tx.type === "DEPOSIT" || tx.type === "ADMIN_ADD" || tx.type === "BONUS";
+    if (filter === "WITHDRAWALS") return tx.type === "WITHDRAW" || tx.type === "ADMIN_DEDUCT" || tx.type === "ADMIN_REVERSAL" || tx.type === "ADJUSTMENT" || tx.type === "REVERSAL";
     if (filter === "MATCHES") return tx.type.startsWith("MATCH_");
     return true;
   });
@@ -193,6 +199,7 @@ export default function TransactionHistory({ onDepositClick }: { onDepositClick?
           </div>
         );
       case "ADMIN_ADD":
+      case "BONUS":
         return (
           <div className="w-10 h-10 rounded-xl bg-neon-purple/10 border border-neon-purple/30 flex items-center justify-center text-neon-purple shrink-0">
             <Sparkles size={20} />
@@ -200,6 +207,8 @@ export default function TransactionHistory({ onDepositClick }: { onDepositClick?
         );
       case "ADMIN_DEDUCT":
       case "ADMIN_REVERSAL":
+      case "ADJUSTMENT":
+      case "REVERSAL":
         return (
           <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
             <AlertCircle size={20} />
@@ -227,11 +236,14 @@ export default function TransactionHistory({ onDepositClick }: { onDepositClick?
       case "MATCH_REFUND":
         return "Match Fee Refund";
       case "ADMIN_ADD":
-        return "Admin Bonus Credit";
+      case "BONUS":
+        return "Bonus Credit";
       case "ADMIN_DEDUCT":
-        return "Admin Debit Adjustment";
+      case "ADJUSTMENT":
+        return "Wallet Adjustment";
       case "ADMIN_REVERSAL":
-        return "Deposit Reversal";
+      case "REVERSAL":
+        return "Wallet Reversal";
       default:
         return tx.type.replace(/_/g, " ");
     }
@@ -242,13 +254,16 @@ export default function TransactionHistory({ onDepositClick }: { onDepositClick?
       tx.type === "DEPOSIT" ||
       tx.type === "MATCH_WIN" ||
       tx.type === "MATCH_REFUND" ||
-      tx.type === "ADMIN_ADD";
+      tx.type === "ADMIN_ADD" ||
+      tx.type === "BONUS";
 
     const isDebit =
       tx.type === "WITHDRAW" ||
       tx.type === "MATCH_JOIN_LOCK" ||
       tx.type === "ADMIN_DEDUCT" ||
-      tx.type === "ADMIN_REVERSAL";
+      tx.type === "ADMIN_REVERSAL" ||
+      tx.type === "ADJUSTMENT" ||
+      tx.type === "REVERSAL";
 
     const absAmount = Math.abs(tx.amount);
 
@@ -407,9 +422,9 @@ export default function TransactionHistory({ onDepositClick }: { onDepositClick?
                         <button
                           onClick={() => handleCopyId(tx.referenceId, tx.id)}
                           className="flex items-center gap-1 hover:text-gray-300 font-mono transition-colors"
-                          title="Copy Reference ID"
+                          title="Copy Transaction ID"
                         >
-                          <span>Ref: {getSafeReferenceId(tx.referenceId, tx.id).slice(0, 16)}</span>
+                          <span>Txn #{getSafeReferenceId(tx.referenceId, tx.id).slice(-8)}</span>
                           {copiedId === getSafeReferenceId(tx.referenceId, tx.id) ? (
                             <Check size={11} className="text-emerald-400" />
                           ) : (

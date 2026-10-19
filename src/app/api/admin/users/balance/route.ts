@@ -50,16 +50,15 @@ export async function POST(req: NextRequest) {
 
       // Create a ledger log for the coin transaction
       const txRef = adminDb.collection('coinTransactions').doc();
-      const refId = `ADJ_${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      const refId = `TXN_${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
       transaction.set(txRef, {
         id: txRef.id,
         userId: targetUserId,
         amount: action === 'ADD' ? numAmount : -numAmount,
-        type: action === 'ADD' ? 'ADMIN_ADD' : 'ADMIN_DEDUCT',
-        status: 'SUCCESS',
+        type: action === 'ADD' ? 'BONUS' : 'ADJUSTMENT',
+        status: 'COMPLETED',
         referenceId: refId,
-        performedBy: adminUserId, // Internal audit field only
-        description: reason || (action === 'ADD' ? 'Coins Added to Wallet' : 'Coins Deducted from Wallet'),
+        description: reason || (action === 'ADD' ? 'Wallet Credit Bonus' : 'Wallet Debit Adjustment'),
         createdAt: FieldValue.serverTimestamp()
       });
     });
