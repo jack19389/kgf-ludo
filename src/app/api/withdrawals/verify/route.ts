@@ -59,11 +59,15 @@ export async function POST(req: NextRequest) {
         // Also log a transaction for the user
         const txRef = adminDb.collection('coinTransactions').doc();
         transaction.set(txRef, {
+          id: txRef.id,
           userId: requestData.userId,
-          amount: requestData.amount,
+          amount: -requestData.amount,
+          balanceBefore: userData.balance,
+          balanceAfter: userData.balance - requestData.amount,
           type: 'WITHDRAW',
           status: 'COMPLETED',
-          description: `Withdrawal Approved to UPI: ${requestData.upiId}`,
+          referenceId: requestId,
+          description: `Withdrawal Approved to ${requestData.method || 'UPI'}: ${requestData.paymentAddress || requestData.upiId || 'Account'}`,
           createdAt: Date.now()
         });
         
@@ -77,10 +81,14 @@ export async function POST(req: NextRequest) {
         // Optionally notify user via a transaction log
         const txRef = adminDb.collection('coinTransactions').doc();
         transaction.set(txRef, {
+          id: txRef.id,
           userId: requestData.userId,
           amount: requestData.amount,
+          balanceBefore: userData.balance,
+          balanceAfter: userData.balance,
           type: 'WITHDRAW',
-          status: 'FAILED',
+          status: 'REJECTED',
+          referenceId: requestId,
           description: 'Withdrawal Rejected by Admin',
           createdAt: Date.now()
         });

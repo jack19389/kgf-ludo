@@ -7,6 +7,7 @@ import { useSearchParams } from "next/navigation";
 import toast from "react-hot-toast";
 import { motion, AnimatePresence } from "framer-motion";
 import { CldUploadWidget } from 'next-cloudinary';
+import TransactionHistory from "./components/TransactionHistory";
 
 function WalletContent() {
   const { profile, user } = useAuth();
@@ -622,30 +623,8 @@ function WalletContent() {
         </motion.div>
       </div>
 
-      {/* Transaction History Placeholder */}
-      <div className="mt-8">
-        <h3 className="text-xl font-bold mb-4 flex items-center gap-2">
-          <History className="text-gray-400" size={20} /> Transaction History
-        </h3>
-        <div className="glass-card p-6 overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="text-gray-500 border-b border-gray-800">
-              <tr>
-                <th className="pb-3 font-medium">Transaction ID</th>
-                <th className="pb-3 font-medium">Type</th>
-                <th className="pb-3 font-medium">Amount</th>
-                <th className="pb-3 font-medium text-right">Date</th>
-              </tr>
-            </thead>
-            <tbody className="text-gray-300">
-              {/* Add transaction rows here later */}
-              <tr>
-                <td colSpan={4} className="py-8 text-center text-gray-600">No transactions yet</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {/* Real-Time Transaction History */}
+      <TransactionHistory onDepositClick={() => { setActiveTab("DEPOSIT"); setAmount(""); }} />
     </div>
   );
 }
