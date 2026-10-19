@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/admin';
 import { verifyRequestUser } from '@/lib/auth/server';
 import { FieldValue } from 'firebase-admin/firestore';
+import crypto from 'crypto';
 
 export async function POST(req: NextRequest) {
   try {
@@ -49,13 +50,16 @@ export async function POST(req: NextRequest) {
 
       // Create a ledger log for the coin transaction
       const txRef = adminDb.collection('coinTransactions').doc();
+      const refId = `ADJ_${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
       transaction.set(txRef, {
+        id: txRef.id,
         userId: targetUserId,
         amount: action === 'ADD' ? numAmount : -numAmount,
         type: action === 'ADD' ? 'ADMIN_ADD' : 'ADMIN_DEDUCT',
         status: 'SUCCESS',
-        referenceId: `ADMIN_${adminUserId}_${Date.now()}`,
-        description: reason,
+        referenceId: refId,
+        performedBy: adminUserId, // Internal audit field only
+        description: reason || (action === 'ADD' ? 'Coins Added to Wallet' : 'Coins Deducted from Wallet'),
         createdAt: FieldValue.serverTimestamp()
       });
     });

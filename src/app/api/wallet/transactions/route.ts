@@ -30,6 +30,17 @@ export async function GET(req: NextRequest) {
         recordedReferenceIds.add(data.referenceId);
       }
 
+      // Sanitize referenceId and description so NO admin UID is ever exposed
+      let safeReferenceId = data.referenceId || id;
+      if (typeof safeReferenceId === 'string' && safeReferenceId.startsWith('ADMIN_')) {
+        safeReferenceId = `ADJ_${id.slice(-6).toUpperCase()}`;
+      }
+
+      let safeDescription = data.description || 'Wallet Transaction';
+      if (typeof safeDescription === 'string' && safeDescription.includes('ADMIN_')) {
+        safeDescription = safeDescription.replace(/ADMIN_[A-Za-z0-9_-]+/g, 'Admin Adjustment');
+      }
+
       transactions.push({
         id,
         userId: data.userId,
@@ -38,8 +49,8 @@ export async function GET(req: NextRequest) {
         balanceBefore: data.balanceBefore ?? null,
         balanceAfter: data.balanceAfter ?? null,
         status: data.status || 'COMPLETED',
-        referenceId: data.referenceId || id,
-        description: data.description || 'Wallet Transaction',
+        referenceId: safeReferenceId,
+        description: safeDescription,
         createdAt
       });
     });

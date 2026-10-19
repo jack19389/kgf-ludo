@@ -91,10 +91,24 @@ export default function TransactionHistory({ onDepositClick }: { onDepositClick?
     return () => unsubscribe();
   }, [user, fetchTransactions]);
 
-  const handleCopyId = (id: string) => {
-    navigator.clipboard.writeText(id);
-    setCopiedId(id);
-    toast.success("Transaction ID copied!");
+  const getSafeReferenceId = (ref?: string, fallbackId?: string) => {
+    let safe = ref || fallbackId || "";
+    if (safe.startsWith("ADMIN_")) {
+      safe = `ADJ_${(fallbackId || safe).slice(-6).toUpperCase()}`;
+    }
+    return safe;
+  };
+
+  const getSafeDescription = (desc?: string) => {
+    if (!desc) return "";
+    return desc.replace(/ADMIN_[A-Za-z0-9_-]+/g, "Admin Adjustment");
+  };
+
+  const handleCopyId = (rawId: string, fallbackId?: string) => {
+    const safeId = getSafeReferenceId(rawId, fallbackId);
+    navigator.clipboard.writeText(safeId);
+    setCopiedId(safeId);
+    toast.success("Reference ID copied!");
     setTimeout(() => setCopiedId(null), 2000);
   };
 
@@ -380,7 +394,7 @@ export default function TransactionHistory({ onDepositClick }: { onDepositClick?
                     </div>
 
                     <p className="text-xs text-gray-400 mt-0.5 line-clamp-1">
-                      {tx.description}
+                      {getSafeDescription(tx.description)}
                     </p>
 
                     <div className="flex items-center gap-3 text-[11px] text-gray-500 mt-1">
@@ -391,12 +405,12 @@ export default function TransactionHistory({ onDepositClick }: { onDepositClick?
 
                       {tx.referenceId && (
                         <button
-                          onClick={() => handleCopyId(tx.referenceId || tx.id)}
+                          onClick={() => handleCopyId(tx.referenceId, tx.id)}
                           className="flex items-center gap-1 hover:text-gray-300 font-mono transition-colors"
                           title="Copy Reference ID"
                         >
-                          <span>Ref: {tx.referenceId.slice(0, 16)}</span>
-                          {copiedId === (tx.referenceId || tx.id) ? (
+                          <span>Ref: {getSafeReferenceId(tx.referenceId, tx.id).slice(0, 16)}</span>
+                          {copiedId === getSafeReferenceId(tx.referenceId, tx.id) ? (
                             <Check size={11} className="text-emerald-400" />
                           ) : (
                             <Copy size={11} />
