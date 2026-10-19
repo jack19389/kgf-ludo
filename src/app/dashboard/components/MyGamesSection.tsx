@@ -60,7 +60,7 @@ export default function MyGamesSection() {
         throw new Error(data.error || 'Failed to cancel game');
       }
 
-      toast.success("Game cancelled.");
+      toast.success(data.message || (data.refundedAmount ? `Game cancelled. 🪙 ${data.refundedAmount} coins refunded!` : "Game cancelled."));
     } catch (err: any) {
       toast.error(err.message);
     } finally {

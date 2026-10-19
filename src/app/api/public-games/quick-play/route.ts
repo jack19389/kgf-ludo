@@ -62,21 +62,16 @@ export async function POST(req: NextRequest) {
       if (gameToJoin) {
         const gameRef = adminDb.collection('publicGames').doc(gameToJoin.id);
         const creatorRef = adminDb.collection('users').doc(gameToJoin.creatorId);
-        const creatorDoc = await transaction.get(creatorRef);
-        
-        if (!creatorDoc.exists || creatorDoc.data()!.balance < entryFee) {
-          // Creator lacks balance or doesn't exist, we skip joining and create instead.
-          // For simplicity in transaction, we'll just throw and let them try again.
-          throw new Error('Matchmaking collision. Please try again.');
+        const creatorCoinsAlreadyLocked = gameToJoin.coinsLocked === true;
+        if (!creatorCoinsAlreadyLocked) {
+          if (!creatorDoc.exists || (creatorDoc.data()!.balance || 0) < entryFee) {
+            throw new Error('Matchmaking collision. Please try again.');
+          }
+          transaction.update(creatorRef, {
+            balance: (creatorDoc.data()!.balance || 0) - entryFee,
+            lockedBalance: (creatorDoc.data()!.lockedBalance || 0) + entryFee
+          });
         }
-
-        const creatorData = creatorDoc.data()!;
-
-        // Deduct balances
-        transaction.update(creatorRef, {
-          balance: creatorData.balance - entryFee,
-          lockedBalance: (creatorData.lockedBalance || 0) + entryFee
-        });
 
         transaction.update(currentUserRef, {
           balance: currentUserData.balance - entryFee,
@@ -140,12 +135,20 @@ export async function POST(req: NextRequest) {
       const newGameId = `PG_${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
       const newGameRef = adminDb.collection('publicGames').doc(newGameId);
 
+      const newCreatorBalance = currentUserData.balance - entryFee;
+      const newCreatorLocked = (currentUserData.lockedBalance || 0) + entryFee;
+      transaction.update(currentUserRef, {
+        balance: newCreatorBalance,
+        lockedBalance: newCreatorLocked
+      });
+
       transaction.set(newGameRef, {
         gameId: newGameId,
         creatorId: userId,
         creatorName: currentUserData.displayName || currentUserData.phoneNumber || 'Player',
         entryFee,
         status: 'WAITING',
+        coinsLocked: true,
         createdAt: Date.now(),
         expiresAt: Date.now() + (expirationMinutes * 60 * 1000),
         

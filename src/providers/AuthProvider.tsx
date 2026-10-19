@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from "react";
 import { User, onAuthStateChanged } from "firebase/auth";
 import { auth, db } from "@/lib/firebase/config";
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import { doc, setDoc, onSnapshot } from "firebase/firestore";
 
 interface UserProfile {
   uid: string;
@@ -62,37 +62,61 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       return;
     }
 
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+    let unsubscribeProfile: (() => void) | null = null;
+
+    const unsubscribeAuth = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
       
+      // Clean up previous profile listener if any
+      if (unsubscribeProfile) {
+        unsubscribeProfile();
+        unsubscribeProfile = null;
+      }
+
       if (firebaseUser && db) {
-        // Fetch or create user profile
         const userRef = doc(db, "users", firebaseUser.uid);
-        const userSnap = await getDoc(userRef);
         
-        if (userSnap.exists()) {
-          setProfile({ ...userSnap.data(), uid: firebaseUser.uid } as UserProfile);
-        } else {
-          // Create basic profile on first login
-          const newProfile: UserProfile = {
-            uid: firebaseUser.uid,
-            phoneNumber: firebaseUser.phoneNumber,
-            displayName: "Player " + Math.floor(1000 + Math.random() * 9000),
-            balance: 0,
-            lockedBalance: 0,
-            role: 'USER',
-            createdAt: Date.now(),
-          };
-          await setDoc(userRef, newProfile);
-          setProfile(newProfile);
-        }
+        // Real-time listener for user profile so balance and lockedBalance update immediately
+        unsubscribeProfile = onSnapshot(userRef, async (userSnap) => {
+          if (userSnap.exists()) {
+            setProfile({ ...userSnap.data(), uid: firebaseUser.uid } as UserProfile);
+            setLoading(false);
+          } else {
+            // Create basic profile on first login
+            const newProfile: UserProfile = {
+              uid: firebaseUser.uid,
+              phoneNumber: firebaseUser.phoneNumber,
+              displayName: "Player " + Math.floor(1000 + Math.random() * 9000),
+              balance: 0,
+              lockedBalance: 0,
+              role: 'USER',
+              createdAt: Date.now(),
+            };
+            try {
+              await setDoc(userRef, newProfile);
+              setProfile(newProfile);
+            } catch (err) {
+              console.error("Failed to initialize user profile document:", err);
+            } finally {
+              setLoading(false);
+            }
+          }
+        }, (error) => {
+          console.error("Error listening to user profile:", error);
+          setLoading(false);
+        });
       } else {
         setProfile(null);
+        setLoading(false);
       }
-      setLoading(false);
     });
 
-    return () => unsubscribe();
+    return () => {
+      unsubscribeAuth();
+      if (unsubscribeProfile) {
+        unsubscribeProfile();
+      }
+    };
   }, []);
 
   return (

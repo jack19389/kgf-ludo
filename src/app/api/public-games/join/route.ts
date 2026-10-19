@@ -64,7 +64,8 @@ export async function POST(req: NextRequest) {
       const creatorData = creatorDoc.data()!;
       const joinerData = joinerDoc.data()!;
 
-      if (creatorData.balance < entryFee) {
+      const creatorCoinsAlreadyLocked = gameData.coinsLocked === true;
+      if (!creatorCoinsAlreadyLocked && creatorData.balance < entryFee) {
         throw new Error('Creator no longer has sufficient balance.');
       }
       if (joinerData.balance < entryFee) {
@@ -73,14 +74,34 @@ export async function POST(req: NextRequest) {
 
       // WRITES START HERE
       // 3. Deduct/Lock balances
-      transaction.update(creatorRef, {
-        balance: creatorData.balance - entryFee,
-        lockedBalance: (creatorData.lockedBalance || 0) + entryFee
-      });
+      if (!creatorCoinsAlreadyLocked) {
+        transaction.update(creatorRef, {
+          balance: creatorData.balance - entryFee,
+          lockedBalance: (creatorData.lockedBalance || 0) + entryFee
+        });
+      }
+
+      const newJoinerBalance = joinerData.balance - entryFee;
+      const newJoinerLocked = (joinerData.lockedBalance || 0) + entryFee;
 
       transaction.update(joinerRef, {
-        balance: joinerData.balance - entryFee,
-        lockedBalance: (joinerData.lockedBalance || 0) + entryFee
+        balance: newJoinerBalance,
+        lockedBalance: newJoinerLocked
+      });
+
+      // Log joiner lock to coinTransactions
+      const coinTxRef = adminDb.collection('coinTransactions').doc();
+      transaction.set(coinTxRef, {
+        id: coinTxRef.id,
+        userId,
+        type: 'MATCH_JOIN_LOCK',
+        amount: -entryFee,
+        balanceBefore: joinerData.balance,
+        balanceAfter: newJoinerBalance,
+        referenceId: gameId,
+        description: `Entry fee locked for Public Game ${gameId}`,
+        createdAt: Date.now(),
+        status: 'COMPLETED'
       });
 
       // 4. Create the actual Match document

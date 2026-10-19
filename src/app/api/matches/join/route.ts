@@ -79,6 +79,21 @@ export async function POST(req: NextRequest) {
         lockedBalance: newLockedBalance
       });
 
+      // Record ledger entry
+      const coinTxRef = adminDb.collection('coinTransactions').doc();
+      transaction.set(coinTxRef, {
+        id: coinTxRef.id,
+        userId,
+        type: 'MATCH_JOIN_LOCK',
+        amount: -entryAmount,
+        balanceBefore: userData.balance,
+        balanceAfter: newBalance,
+        referenceId: matchId,
+        description: `Entry fee locked for Match ${matchId}`,
+        createdAt: now,
+        status: 'COMPLETED'
+      });
+
       // Calculate pool and dynamic fees from platform settings
       const feeDetails = calculateMatchFee(entryAmount, 2, feeConfig);
       const feePercent = feeDetails.feePercent;

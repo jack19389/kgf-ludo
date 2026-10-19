@@ -53,18 +53,35 @@ export async function POST(req: NextRequest) {
 
       const entryAmount = Number(matchData.entryAmount || 0);
 
-      // 1. Refund Player A's locked balance
+      // ALL READS FIRST
       const playerRef = adminDb.collection('users').doc(matchData.playerA);
       const playerDoc = await transaction.get(playerRef);
 
+      // WRITES AFTER ALL READS
+      let newBalance = 0;
       if (playerDoc.exists) {
         const playerData = playerDoc.data()!;
-        const newBalance = (playerData.balance || 0) + entryAmount;
+        newBalance = (playerData.balance || 0) + entryAmount;
         const newLockedBalance = Math.max(0, (playerData.lockedBalance || 0) - entryAmount);
 
         transaction.update(playerRef, {
           balance: newBalance,
           lockedBalance: newLockedBalance
+        });
+
+        // 3. Log refund transaction in coinTransactions and transactions
+        const coinTxRef = adminDb.collection('coinTransactions').doc();
+        transaction.set(coinTxRef, {
+          id: coinTxRef.id,
+          userId: matchData.playerA,
+          type: 'MATCH_REFUND',
+          amount: entryAmount,
+          balanceBefore: playerData.balance || 0,
+          balanceAfter: newBalance,
+          referenceId: matchData.matchId || matchId,
+          description: `Refund: Match ${matchData.matchId || matchId} cancelled (${reason || 'Timeout/User cancel'})`,
+          createdAt: Date.now(),
+          status: 'COMPLETED'
         });
       }
 
@@ -79,22 +96,10 @@ export async function POST(req: NextRequest) {
         cancelledBy: callerId
       });
 
-      // 3. Log refund transaction
-      const txRef = adminDb.collection('transactions').doc();
-      transaction.set(txRef, {
-        id: txRef.id,
-        userId: matchData.playerA,
-        type: 'REFUND',
-        amount: entryAmount,
-        description: `Refund: Match ${matchData.matchId || matchId} cancelled (No opponent joined in 2 minutes)`,
-        matchId: matchData.matchId || matchId,
-        createdAt: Date.now(),
-        status: 'COMPLETED'
-      });
-
       return { 
         success: true, 
         refundedAmount: entryAmount,
+        newBalance,
         matchId: matchData.matchId || matchId 
       };
     });

@@ -11,7 +11,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Missing gameId' }, { status: 400 });
     }
 
-    await adminDb.runTransaction(async (transaction) => {
+    const cancelResult = await adminDb.runTransaction(async (transaction) => {
+      // 1. ALL READS FIRST
       const gameRef = adminDb.collection('publicGames').doc(gameId);
       const gameDoc = await transaction.get(gameRef);
 
@@ -27,14 +28,56 @@ export async function POST(req: NextRequest) {
         throw new Error(`Cannot cancel game in status: ${gameData.status}`);
       }
 
+      const userRef = adminDb.collection('users').doc(userId);
+      const userDoc = await transaction.get(userRef);
+
+      // 2. ALL WRITES AFTER ALL READS
+      const entryFee = Number(gameData.entryFee || 0);
+      let newBalance = 0;
+
+      if (userDoc.exists && entryFee > 0) {
+        const userData = userDoc.data()!;
+        newBalance = (userData.balance || 0) + entryFee;
+        const newLockedBalance = Math.max(0, (userData.lockedBalance || 0) - entryFee);
+
+        transaction.update(userRef, {
+          balance: newBalance,
+          lockedBalance: newLockedBalance
+        });
+
+        // Record refund ledger log
+        const txRef = adminDb.collection('coinTransactions').doc();
+        transaction.set(txRef, {
+          id: txRef.id,
+          userId,
+          type: 'GAME_CANCEL_REFUND',
+          amount: entryFee,
+          balanceBefore: userData.balance || 0,
+          balanceAfter: newBalance,
+          referenceId: gameId,
+          description: `Refund: Public Game ${gameId} cancelled`,
+          createdAt: Date.now(),
+          status: 'COMPLETED'
+        });
+      }
+
       transaction.update(gameRef, {
         status: 'CANCELLED',
+        cancelledAt: Date.now(),
         updatedAt: Date.now()
       });
-      // No refund needed because coins weren't deducted during creation
+
+      return {
+        refundedAmount: entryFee,
+        newBalance
+      };
     });
 
-    return NextResponse.json({ success: true, message: 'Game cancelled' });
+    return NextResponse.json({ 
+      success: true, 
+      message: `Game cancelled and 🪙 ${cancelResult.refundedAmount} coins refunded`,
+      ...cancelResult
+    });
 
   } catch (error: any) {
     console.error('Cancel public game error:', error);

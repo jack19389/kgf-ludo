@@ -78,9 +78,32 @@ export async function POST(req: NextRequest) {
       // 4. Calculate fees
       const feeDetails = calculateMatchFee(entryFee, 2, feeConfig);
 
-      // 5. Create Public Game Document (No coin deduction!)
+      // 5. Deduct and lock creator's entry coins (WRITE)
+      const newBalance = userData.balance - entryFee;
+      const newLockedBalance = (userData.lockedBalance || 0) + entryFee;
+
+      transaction.update(userRef, {
+        balance: newBalance,
+        lockedBalance: newLockedBalance
+      });
+
       const gameId = `G_${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
       const gameRef = adminDb.collection('publicGames').doc(gameId);
+
+      // Record coinTransaction
+      const coinTxRef = adminDb.collection('coinTransactions').doc();
+      transaction.set(coinTxRef, {
+        id: coinTxRef.id,
+        userId,
+        type: 'GAME_CREATE_LOCK',
+        amount: -entryFee,
+        balanceBefore: userData.balance,
+        balanceAfter: newBalance,
+        referenceId: gameId,
+        description: `Entry fee locked for Public Game ${gameId}`,
+        createdAt: Date.now(),
+        status: 'COMPLETED'
+      });
 
       const gameData = {
         gameId,
@@ -105,7 +128,8 @@ export async function POST(req: NextRequest) {
         joinedByName: null,
         joinedAt: null,
         matchId: null,
-        roomCode: null
+        roomCode: null,
+        coinsLocked: true
       };
 
       transaction.set(gameRef, gameData);
