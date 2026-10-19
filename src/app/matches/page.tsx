@@ -241,6 +241,18 @@ export default function MatchesPage() {
     };
   }, [user]);
 
+  // Listen for live match join events from LiveMatchWatcher
+  useEffect(() => {
+    const handleSwitchToActive = () => {
+      setActiveTab("ACTIVE");
+    };
+
+    window.addEventListener("kgf:switch_to_active_matches", handleSwitchToActive);
+    return () => {
+      window.removeEventListener("kgf:switch_to_active_matches", handleSwitchToActive);
+    };
+  }, []);
+
   const handleOpenVerifyModal = (match: any) => {
     setVerifyingMatch(match);
     setScreenshotPreview(match.screenshotUrl || null);
@@ -450,6 +462,16 @@ export default function MatchesPage() {
                     <WaitingMatchCountdown match={match} onAutoCancel={handleCancelMatch} />
                   )}
 
+                  {match.status === 'MATCHED' && !match.roomCode && (
+                    <div className="mt-4 bg-[#0a0a0f] border border-neon-cyan/30 p-4 rounded-xl flex items-center gap-3 shadow-[0_0_15px_rgba(0,245,212,0.15)] animate-pulse">
+                      <Loader2 className="animate-spin text-neon-cyan shrink-0" size={20} />
+                      <div>
+                        <p className="text-sm font-semibold text-white">Opponent joined! Generating room code...</p>
+                        <p className="text-xs text-gray-400">Setting up the Ludo King room code. Please wait a moment...</p>
+                      </div>
+                    </div>
+                  )}
+
                   {(match.status === 'ROOM_READY' || match.status === 'PLAYING') && match.roomCode && (
                     <motion.div 
                       initial={{ opacity: 0, height: 0 }}
@@ -595,11 +617,21 @@ export default function MatchesPage() {
                     </p>
                   </div>
                 </div>
-                <div className="text-right">
-                  <p className="font-bold text-neon-cyan">{game.status}</p>
-                  <p className="text-xs text-gray-500 mt-1">
-                    {new Date(game.createdAt).toLocaleDateString()}
-                  </p>
+                <div className="text-right flex items-center gap-3">
+                  {game.status === 'MATCHED' && (
+                    <button
+                      onClick={() => setActiveTab("ACTIVE")}
+                      className="px-3 py-1.5 bg-gradient-to-r from-neon-purple to-neon-pink text-white rounded-lg text-xs font-bold hover:opacity-90 transition-all flex items-center gap-1 shadow-[0_0_10px_rgba(255,0,127,0.4)]"
+                    >
+                      <Swords size={12} /> Play
+                    </button>
+                  )}
+                  <div>
+                    <p className="font-bold text-neon-cyan">{game.status}</p>
+                    <p className="text-xs text-gray-500 mt-1">
+                      {new Date(game.createdAt).toLocaleDateString()}
+                    </p>
+                  </div>
                 </div>
               </motion.div>
             ))

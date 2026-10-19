@@ -13,6 +13,7 @@ export const metadata: Metadata = {
 };
 
 import MaintenanceGuard from "@/components/MaintenanceGuard";
+import LiveMatchWatcher from "@/components/LiveMatchWatcher";
 
 export default function RootLayout({
   children,
@@ -24,6 +25,7 @@ export default function RootLayout({
       <body className={`${inter.className} bg-[#0f0f13] text-white min-h-screen`}>
         <AuthProvider>
           <SettingsProvider>
+            <LiveMatchWatcher />
             <MaintenanceGuard>
               {children}
             </MaintenanceGuard>

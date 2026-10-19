@@ -1,14 +1,16 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/providers/AuthProvider";
-import { Loader2, Gamepad2, XCircle } from "lucide-react";
+import { Loader2, Gamepad2, XCircle, Swords, ArrowRight } from "lucide-react";
 import toast from "react-hot-toast";
 import { db } from "@/lib/firebase/config";
 import { collection, query, where, orderBy, onSnapshot } from "firebase/firestore";
 
 export default function MyGamesSection() {
   const { user, profile } = useAuth();
+  const router = useRouter();
   const [myGames, setMyGames] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
@@ -94,19 +96,37 @@ export default function MyGamesSection() {
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    {game.status === 'WAITING' && <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-yellow-500/10 text-yellow-500">WAITING</span>}
-                    {game.status === 'MATCHED' && <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-neon-cyan/10 text-neon-cyan">MATCHED</span>}
+                    {game.status === 'WAITING' && (
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-yellow-500/10 text-yellow-400 border border-yellow-500/30">
+                        WAITING
+                      </span>
+                    )}
+                    {game.status === 'MATCHED' && (
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-neon-cyan/20 text-neon-cyan border border-neon-cyan/40 animate-pulse">
+                        MATCHED
+                      </span>
+                    )}
                     {game.status === 'CANCELLED' && <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-gray-500/10 text-gray-400">CANCELLED</span>}
                     {game.status === 'EXPIRED' && <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-red-500/10 text-red-500">EXPIRED</span>}
                   </div>
-                  <div className="text-xs text-gray-400 mt-1">
-                    Created {new Date(game.createdAt).toLocaleTimeString()}
-                  </div>
+                  
+                  {game.status === 'WAITING' && (
+                    <div className="flex items-center gap-2 text-xs text-yellow-400/90 mt-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-yellow-400 animate-ping" />
+                      Waiting for opponent to join...
+                    </div>
+                  )}
+
                   {game.status === 'MATCHED' && game.joinedByName && (
-                    <div className="text-sm font-semibold text-white mt-1">
+                    <div className="text-sm font-semibold text-white mt-1 flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-neon-cyan animate-pulse" />
                       vs {game.joinedByName}
                     </div>
                   )}
+
+                  <div className="text-xs text-gray-500 mt-1">
+                    Created {new Date(game.createdAt).toLocaleTimeString()}
+                  </div>
                 </div>
               </div>
 
@@ -119,6 +139,16 @@ export default function MyGamesSection() {
                   >
                     {cancellingId === game.id ? <Loader2 className="animate-spin" size={16} /> : <XCircle size={16} />}
                     Cancel Game
+                  </button>
+                )}
+
+                {game.status === 'MATCHED' && (
+                  <button 
+                    onClick={() => router.push('/matches')}
+                    className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-neon-purple to-neon-pink text-white hover:opacity-90 rounded-lg text-sm font-bold shadow-[0_0_15px_rgba(255,0,127,0.4)] transition-all animate-pulse"
+                  >
+                    <Swords size={16} /> Enter Match
+                    <ArrowRight size={14} />
                   </button>
                 )}
               </div>

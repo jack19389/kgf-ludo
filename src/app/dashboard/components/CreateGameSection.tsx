@@ -45,7 +45,10 @@ export default function CreateGameSection({ matchPrices }: CreateGameSectionProp
         throw new Error(data.error || 'Failed to create game');
       }
 
-      toast.success("Game created! It's now in the Public Lobby.");
+      toast.success("🎮 Game created! Waiting in Public Lobby. You'll be automatically redirected to Active Matches as soon as someone joins.", {
+        duration: 5000,
+        icon: '✨'
+      });
     } catch (err: any) {
       toast.error(err.message);
     } finally {
