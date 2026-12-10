@@ -510,3 +510,83 @@ export async function revokeAdminSessionsInBackend(params: {
     revokedCount: revokedIds.length,
   };
 }
+
+export async function clearAdminLoginHistoryInBackend(params: {
+  callerUid: string;
+  callerEmail: string;
+  includeEndedSessions?: boolean;
+  db?: FirebaseFirestore.Firestore;
+}): Promise<{
+  deletedHistoryCount: number;
+  deletedEndedSessionsCount: number;
+}> {
+  if (!params.db) {
+    assertAdminReady();
+  }
+  const db = params.db ?? adminDb;
+  const now = Date.now();
+
+  const callerDoc = await db.collection('users').doc(params.callerUid).get();
+  if (
+    !callerDoc.exists ||
+    !isSuperAdminAccount({
+      role: callerDoc.data()?.role,
+      email: callerDoc.data()?.email || params.callerEmail,
+      status: callerDoc.data()?.status,
+    })
+  ) {
+    throw new Error('FORBIDDEN: Only an authorized Super Admin can clear admin login history.');
+  }
+
+  let deletedHistoryCount = 0;
+  let deletedEndedSessionsCount = 0;
+
+  const deleteInBatches = async (docs: FirebaseFirestore.QueryDocumentSnapshot[]) => {
+    for (let i = 0; i < docs.length; i += 400) {
+      const chunk = docs.slice(i, i + 400);
+      const batch = db.batch();
+      for (const d of chunk) {
+        batch.delete(d.ref);
+      }
+      await batch.commit();
+    }
+  };
+
+  const historySnap = await db.collection('adminLoginHistory').get();
+  if (!historySnap.empty) {
+    await deleteInBatches(historySnap.docs);
+    deletedHistoryCount = historySnap.size;
+  }
+
+  if (params.includeEndedSessions) {
+    const sessionsSnap = await db.collection('adminSessions').get();
+    const endedDocs = sessionsSnap.docs.filter((docSnap) => {
+      const s = docSnap.data() as Partial<AdminSessionRecord>;
+      return (
+        s.status === 'REVOKED' ||
+        s.status === 'EXPIRED' ||
+        (s.status === 'ACTIVE' && Number(s.expiresAt || 0) <= now)
+      );
+    });
+    if (endedDocs.length > 0) {
+      await deleteInBatches(endedDocs);
+      deletedEndedSessionsCount = endedDocs.length;
+    }
+  }
+
+  const auditId = `AUD_HIS_${now}_${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+  await db.collection('auditLogs').doc(auditId).set({
+    id: auditId,
+    admin: params.callerUid,
+    adminName: callerDoc.data()?.displayName || params.callerEmail,
+    action: 'ADMIN_LOGIN_HISTORY_CLEARED',
+    target: 'adminLoginHistory',
+    details: `Super Admin (${params.callerEmail}) cleared ${deletedHistoryCount} login history event(s) and ${deletedEndedSessionsCount} ended session(s).`,
+    timestamp: now,
+  });
+
+  return {
+    deletedHistoryCount,
+    deletedEndedSessionsCount,
+  };
+}

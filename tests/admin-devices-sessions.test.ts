@@ -8,6 +8,7 @@ import {
 } from '@/lib/admin/sessions';
 import {
   cleanupExpiredAdminSessions,
+  clearAdminLoginHistoryInBackend,
   registerOrVerifyAdminSession,
   revokeAdminSessionsInBackend,
 } from '@/lib/admin/sessionServer';
@@ -362,4 +363,46 @@ test('cleanupExpiredAdminSessions expires overdue active sessions and purges exp
   assert.equal(db.cols.adminSessions.get('SES_OVERDUE').status, 'EXPIRED');
   assert.equal(db.cols.adminSessions.has('SES_ANCIENT_REVOKED'), false);
   assert.equal(db.cols.adminLoginHistory.has('LOG_OLD'), true);
+});
+
+test('clearAdminLoginHistoryInBackend allows only Super Admin, keeps ACTIVE sessions intact, and records audit log', async () => {
+  const db = createMemoryFirestore({
+    users: {
+      super1: { email: 'jack19389672@gmail.com', displayName: 'Super Admin', role: 'SUPER_ADMIN', status: 'ACTIVE' },
+      norm1: { email: 'helper@kgfludo.com', displayName: 'Helper Admin', role: 'ADMIN', status: 'ACTIVE' },
+    },
+    adminSessions: {
+      SES_ACTIVE: { sessionId: 'SES_ACTIVE', adminUid: 'super1', status: 'ACTIVE', expiresAt: 9_999_999_999_999 },
+      SES_REVOKED: { sessionId: 'SES_REVOKED', adminUid: 'super1', status: 'REVOKED', expiresAt: 9_999_999_999_999 },
+    },
+    adminLoginHistory: {
+      LOG_1: { id: 'LOG_1', eventType: 'LOGIN_SUCCESS', adminEmail: 'jack19389672@gmail.com', timestamp: 1000 },
+      LOG_2: { id: 'LOG_2', eventType: 'LOGIN_FAILED', adminEmail: 'x@test.com', timestamp: 2000 },
+    },
+  });
+
+  await assert.rejects(
+    () =>
+      clearAdminLoginHistoryInBackend({
+        callerUid: 'norm1',
+        callerEmail: 'helper@kgfludo.com',
+        includeEndedSessions: true,
+        db,
+      }),
+    /FORBIDDEN/
+  );
+
+  const cleared = await clearAdminLoginHistoryInBackend({
+    callerUid: 'super1',
+    callerEmail: 'jack19389672@gmail.com',
+    includeEndedSessions: true,
+    db,
+  });
+
+  assert.equal(cleared.deletedHistoryCount, 2);
+  assert.equal(cleared.deletedEndedSessionsCount, 1);
+  assert.equal(db.cols.adminLoginHistory.size, 0);
+  assert.equal(db.cols.adminSessions.has('SES_ACTIVE'), true);
+  assert.equal(db.cols.adminSessions.has('SES_REVOKED'), false);
+  assert.equal(db.cols.auditLogs.size, 1);
 });

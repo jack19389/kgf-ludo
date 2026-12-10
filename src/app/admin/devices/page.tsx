@@ -20,6 +20,7 @@ import {
   MapPin,
   Globe,
   Search,
+  Trash2,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { useAuth } from "@/providers/AuthProvider";
@@ -74,6 +75,11 @@ export default function AdminDevicesPage() {
     | null
   >(null);
   const [revoking, setRevoking] = useState(false);
+
+  // Clear history confirmation modal (Super Admin only)
+  const [clearHistoryOpen, setClearHistoryOpen] = useState(false);
+  const [includeEndedSessions, setIncludeEndedSessions] = useState(true);
+  const [clearingHistory, setClearingHistory] = useState(false);
 
   const fetchDevicesData = useCallback(
     async (silent: boolean = false) => {
@@ -201,8 +207,53 @@ export default function AdminDevicesPage() {
     }
   };
 
+  const handleConfirmClearHistory = async () => {
+    if (!user || !isSuperAdmin) return;
+    setClearingHistory(true);
+    try {
+      const token = await user.getIdToken();
+      const storedSid = getStoredAdminSessionId();
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      };
+      if (storedSid) {
+        headers["x-admin-session-id"] = storedSid;
+      }
+
+      const res = await fetch("/api/admin/devices/history", {
+        method: "DELETE",
+        headers,
+        body: JSON.stringify({ includeEndedSessions }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to clear admin login history");
+      }
+
+      toast.success(
+        `Cleared ${data.deletedHistoryCount || 0} history record(s)${
+          data.deletedEndedSessionsCount
+            ? ` and ${data.deletedEndedSessionsCount} ended session(s)`
+            : ""
+        }.`
+      );
+      setClearHistoryOpen(false);
+      await fetchDevicesData(true);
+    } catch (err: any) {
+      toast.error(err.message || "Failed to clear admin login history");
+    } finally {
+      setClearingHistory(false);
+    }
+  };
+
   const otherActiveSessionsCount = useMemo(
     () => sessions.filter((s) => s.status === "ACTIVE" && !s.isCurrentSession).length,
+    [sessions]
+  );
+
+  const endedSessionsCount = useMemo(
+    () => sessions.filter((s) => s.status !== "ACTIVE").length,
     [sessions]
   );
 
@@ -601,7 +652,20 @@ export default function AdminDevicesPage() {
                 Preserves successful logins, failed attempts, user logouts, remote logouts by Super Admin, and session expirations.
               </p>
             </div>
-            <span className="text-xs text-gray-400">Showing {filteredHistory.length} event(s)</span>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-xs text-gray-400">Showing {filteredHistory.length} event(s)</span>
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  disabled={history.length === 0 && endedSessionsCount === 0}
+                  onClick={() => setClearHistoryOpen(true)}
+                  className="px-3 py-1.5 rounded-lg bg-red-500/15 hover:bg-red-500 text-red-300 hover:text-white border border-red-500/40 text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <Trash2 size={13} />
+                  Clear History
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Filters */}
@@ -760,6 +824,58 @@ export default function AdminDevicesPage() {
                 className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition-colors disabled:opacity-50"
               >
                 {revoking ? "Revoking..." : "Confirm Remote Logout"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Clear Login History Confirmation Modal (Super Admin Only) */}
+      {clearHistoryOpen && isSuperAdmin && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#14141e] border border-red-500/40 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-red-500/15 border border-red-500/30 flex items-center justify-center shrink-0">
+                <Trash2 className="text-red-400" size={20} />
+              </div>
+              <div>
+                <h3 className="text-lg font-black text-white">Clear Admin Login History</h3>
+                <p className="text-xs text-gray-400">Super Admin Action</p>
+              </div>
+            </div>
+
+            <p className="text-sm text-gray-200">
+              Are you sure you want to delete all <strong>{history.length}</strong> admin login history record(s)? Active admin device sessions will remain active, and this cleanup will be logged in Master Audit Logs.
+            </p>
+
+            <label className="flex items-start gap-2.5 bg-[#0a0a0f] border border-gray-800 rounded-xl p-3 text-xs text-gray-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeEndedSessions}
+                onChange={(e) => setIncludeEndedSessions(e.target.checked)}
+                className="mt-0.5 accent-neon-purple"
+              />
+              <span>
+                Also clear ended (EXPIRED / REVOKED) session rows ({endedSessionsCount}) from the All Recent list
+              </span>
+            </label>
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                disabled={clearingHistory}
+                onClick={() => setClearHistoryOpen(false)}
+                className="px-4 py-2 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-bold transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={clearingHistory}
+                onClick={handleConfirmClearHistory}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition-colors disabled:opacity-50"
+              >
+                {clearingHistory ? "Clearing..." : "Clear History"}
               </button>
             </div>
           </div>
