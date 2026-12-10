@@ -1,17 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase/admin';
-import { verifyRequestUser, UnauthorizedError } from '@/lib/auth/server';
+import { verifyAdminSession, UnauthorizedError } from '@/lib/auth/server';
 
 const ADMIN_ANNOUNCEMENT_TYPE = 'ADMIN_ANNOUNCEMENT';
 
 async function requireAdmin(req: NextRequest): Promise<string> {
-  const callerId = await verifyRequestUser(req);
-  const callerDoc = await adminDb.collection('users').doc(callerId).get();
-  if (!callerDoc.exists || !['ADMIN', 'SUPER_ADMIN'].includes(callerDoc.data()?.role)) {
-    throw new UnauthorizedError('Administrative privileges required to manage announcements.');
-  }
-  return callerId;
+  const ctx = await verifyAdminSession(req);
+  return ctx.uid;
 }
 
 export async function GET(req: NextRequest) {
@@ -60,7 +56,7 @@ export async function GET(req: NextRequest) {
   } catch (error: any) {
     console.error('[Admin Announcements GET] Error:', error);
     if (error instanceof UnauthorizedError) {
-      return NextResponse.json({ error: error.message }, { status: 403 });
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode || 403 });
     }
     return NextResponse.json({ error: error.message || 'Failed to fetch user announcements' }, { status: 500 });
   }
@@ -135,7 +131,7 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error('[Admin Announcements POST] Error:', error);
     if (error instanceof UnauthorizedError) {
-      return NextResponse.json({ error: error.message }, { status: 403 });
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode || 403 });
     }
     return NextResponse.json({ error: error.message || 'Failed to send announcement' }, { status: 500 });
   }
@@ -170,7 +166,7 @@ export async function DELETE(req: NextRequest) {
   } catch (error: any) {
     console.error('[Admin Announcements DELETE] Error:', error);
     if (error instanceof UnauthorizedError) {
-      return NextResponse.json({ error: error.message }, { status: 403 });
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode || 403 });
     }
     return NextResponse.json({ error: error.message || 'Failed to delete announcement' }, { status: 500 });
   }

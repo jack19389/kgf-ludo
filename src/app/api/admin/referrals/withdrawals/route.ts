@@ -1,16 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/admin';
-import { verifyRequestUser, UnauthorizedError } from '@/lib/auth/server';
-
-const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];
+import { verifyAdminSession, UnauthorizedError } from '@/lib/auth/server';
 
 export async function GET(req: NextRequest) {
   try {
-    const callerId = await verifyRequestUser(req);
-    const callerDoc = await adminDb.collection('users').doc(callerId).get();
-    if (!callerDoc.exists || !ADMIN_ROLES.includes(callerDoc.data()?.role)) {
-      throw new UnauthorizedError('Unauthorized');
-    }
+    await verifyAdminSession(req);
 
     const snap = await adminDb.collection('referralWithdrawals')
       .orderBy('createdAt', 'desc')
@@ -28,7 +22,7 @@ export async function GET(req: NextRequest) {
     });
   } catch (error: any) {
     if (error instanceof UnauthorizedError) {
-      return NextResponse.json({ error: error.message }, { status: 403 });
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode || 403 });
     }
     return NextResponse.json({ error: error.message || 'Server error' }, { status: 500 });
   }
@@ -36,12 +30,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const callerId = await verifyRequestUser(req);
-    const callerDoc = await adminDb.collection('users').doc(callerId).get();
-    const callerData = callerDoc.data();
-    if (!callerDoc.exists || !ADMIN_ROLES.includes(callerData?.role)) {
-      throw new UnauthorizedError('Administrative privileges required');
-    }
+    const { uid: callerId, userData: callerData } = await verifyAdminSession(req);
 
     const { withdrawalId, action, reason } = await req.json();
 
@@ -141,7 +130,7 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error('[Admin Process Referral Withdrawal Error]:', error);
     if (error instanceof UnauthorizedError) {
-      return NextResponse.json({ error: error.message }, { status: 403 });
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode || 403 });
     }
     return NextResponse.json({ error: error.message || 'Failed to process withdrawal' }, { status: 500 });
   }

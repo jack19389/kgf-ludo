@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/admin';
-import { verifyRequestUser, UnauthorizedError } from '@/lib/auth/server';
+import { verifyAdminSession, UnauthorizedError } from '@/lib/auth/server';
 import { DEFAULT_FEE_CONFIG } from '@/lib/utils/fee';
 import { AUTO_SETTLE_MODES } from '@/lib/matches/constants';
 
@@ -44,13 +44,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const userId = await verifyRequestUser(req);
-    
-    // Verify caller has ADMIN or SUPER_ADMIN role
-    const userDoc = await adminDb.collection('users').doc(userId).get();
-    if (!userDoc.exists || !['ADMIN', 'SUPER_ADMIN'].includes(userDoc.data()?.role)) {
-      throw new UnauthorizedError('Administrative privileges required to modify platform settings.');
-    }
+    const { uid: userId } = await verifyAdminSession(req);
 
     const body = await req.json();
     if (!body || typeof body !== 'object') {
@@ -74,7 +68,7 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error('Error saving admin settings:', error);
     if (error instanceof UnauthorizedError) {
-      return NextResponse.json({ error: error.message }, { status: 403 });
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode || 403 });
     }
     return NextResponse.json({ error: error.message || 'Failed to update settings' }, { status: 500 });
   }

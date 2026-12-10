@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/admin';
-import { verifyRequestUser, UnauthorizedError } from '@/lib/auth/server';
+import { verifyAdminSession, UnauthorizedError } from '@/lib/auth/server';
 import crypto from 'crypto';
 import {
   ADMIN_PENALTY_ROLES,
@@ -11,13 +11,9 @@ import {
 
 export async function POST(req: NextRequest) {
   try {
-    const adminUserId = await verifyRequestUser(req);
-
-    // Verify admin role
-    const adminDoc = await adminDb.collection('users').doc(adminUserId).get();
-    if (!adminDoc.exists || !ADMIN_PENALTY_ROLES.includes(String(adminDoc.data()?.role || ''))) {
-      return NextResponse.json({ error: 'Unauthorized. Admin access required.' }, { status: 403 });
-    }
+    const { uid: adminUserId } = await verifyAdminSession(req, {
+      allowedRoles: ADMIN_PENALTY_ROLES,
+    });
 
     const { targetUserId, action, amount, reason, referenceId } = await req.json();
 

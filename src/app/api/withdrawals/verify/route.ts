@@ -1,22 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/admin';
-import { verifyRequestUser } from '@/lib/auth/server';
+import { verifyAdminSession, UnauthorizedError } from '@/lib/auth/server';
 import { applyWalletCredit } from '@/lib/wallet/balance';
 
 export async function POST(req: NextRequest) {
   try {
-    const adminUid = await verifyRequestUser(req);
+    const { uid: adminUid } = await verifyAdminSession(req);
     const { requestId, action } = await req.json();
 
     if (!requestId || !action || !['APPROVE', 'REJECT', 'UNDO'].includes(action)) {
       return NextResponse.json({ error: 'Invalid request data' }, { status: 400 });
-    }
-
-    // Check if caller is admin
-    const adminRef = adminDb.collection('users').doc(adminUid);
-    const adminDoc = await adminRef.get();
-    if (!adminDoc.exists || !['ADMIN', 'SUPER_ADMIN'].includes(adminDoc.data()?.role)) {
-      return NextResponse.json({ error: 'Access Denied: Admin only' }, { status: 403 });
     }
 
     const requestRef = adminDb.collection('withdrawRequests').doc(requestId);
@@ -223,6 +216,9 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: true, message: responseMessage });
   } catch (error: any) {
+    if (error instanceof UnauthorizedError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode || 401 });
+    }
     console.error('Withdrawal verify error:', error);
     // Remove "Error: " prefix from transaction throws if it exists
     const message = error.message.replace(/^Error:\s*/, '');

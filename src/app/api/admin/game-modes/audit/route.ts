@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb, ServerConfigError } from '@/lib/firebase/admin';
-import { verifyRequestUser, UnauthorizedError } from '@/lib/auth/server';
+import { verifyAdminSession, UnauthorizedError } from '@/lib/auth/server';
 import { isValidGameMode } from '@/lib/matches/constants';
 import {
   assignAllAmbiguousLegacyRecords,
@@ -20,8 +20,7 @@ async function requireAdminUid(uid: string): Promise<void> {
 
 export async function GET(req: NextRequest) {
   try {
-    const callerId = await verifyRequestUser(req);
-    await requireAdminUid(callerId);
+    const { uid: callerId } = await verifyAdminSession(req, { allowedRoles: ADMIN_ROLES });
 
     const report = await runGameModeAuditAndMigration(adminDb, {
       adminId: callerId,
@@ -32,7 +31,7 @@ export async function GET(req: NextRequest) {
   } catch (error: any) {
     console.error('[Admin Game Mode Audit GET Error]:', error);
     if (error instanceof UnauthorizedError) {
-      return NextResponse.json({ error: error.message }, { status: 403 });
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode || 403 });
     }
     if (error instanceof ServerConfigError) {
       return NextResponse.json({ error: error.message }, { status: 503 });
@@ -43,8 +42,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const callerId = await verifyRequestUser(req);
-    await requireAdminUid(callerId);
+    const { uid: callerId } = await verifyAdminSession(req, { allowedRoles: ADMIN_ROLES });
 
     const body = await req.json();
     const action = body?.action;
@@ -106,7 +104,7 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error('[Admin Game Mode Audit POST Error]:', error);
     if (error instanceof UnauthorizedError) {
-      return NextResponse.json({ error: error.message }, { status: 403 });
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode || 403 });
     }
     if (error instanceof ServerConfigError) {
       return NextResponse.json({ error: error.message }, { status: 503 });

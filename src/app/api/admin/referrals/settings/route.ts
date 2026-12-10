@@ -1,23 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/admin';
-import { verifyRequestUser, UnauthorizedError } from '@/lib/auth/server';
+import { verifyAdminSession, UnauthorizedError } from '@/lib/auth/server';
 import { getReferralSettings } from '@/lib/referral/service';
-
-const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];
 
 export async function GET(req: NextRequest) {
   try {
-    const callerId = await verifyRequestUser(req);
-    const callerDoc = await adminDb.collection('users').doc(callerId).get();
-    if (!callerDoc.exists || !ADMIN_ROLES.includes(callerDoc.data()?.role)) {
-      throw new UnauthorizedError('Unauthorized');
-    }
+    await verifyAdminSession(req);
 
     const settings = await getReferralSettings();
     return NextResponse.json({ success: true, settings });
   } catch (error: any) {
     if (error instanceof UnauthorizedError) {
-      return NextResponse.json({ error: error.message }, { status: 403 });
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode || 403 });
     }
     return NextResponse.json({ error: error.message || 'Server error' }, { status: 500 });
   }
@@ -25,12 +19,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const callerId = await verifyRequestUser(req);
-    const callerDoc = await adminDb.collection('users').doc(callerId).get();
-    const callerData = callerDoc.data();
-    if (!callerDoc.exists || !ADMIN_ROLES.includes(callerData?.role)) {
-      throw new UnauthorizedError('Administrative privileges required');
-    }
+    const { uid: callerId, userData: callerData } = await verifyAdminSession(req);
 
     const body = await req.json();
     const { enabled, commissionPercentage, minWithdrawal, maxBudget } = body;

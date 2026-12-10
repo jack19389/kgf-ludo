@@ -1,19 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/admin';
-import { verifyRequestUser, UnauthorizedError } from '@/lib/auth/server';
+import { verifyAdminSession, UnauthorizedError } from '@/lib/auth/server';
 import { getReferralSettings } from '@/lib/referral/service';
-
-const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN'];
 
 export async function GET(req: NextRequest) {
   try {
-    const callerId = await verifyRequestUser(req);
-    const callerDoc = await adminDb.collection('users').doc(callerId).get();
-    const callerRole = callerDoc.data()?.role;
-
-    if (!callerDoc.exists || !callerRole || !ADMIN_ROLES.includes(callerRole)) {
-      throw new UnauthorizedError('Administrative privileges required');
-    }
+    await verifyAdminSession(req);
 
     const settings = await getReferralSettings();
 
@@ -78,7 +70,7 @@ export async function GET(req: NextRequest) {
   } catch (error: any) {
     console.error('[Admin Referral Stats Error]:', error);
     if (error instanceof UnauthorizedError) {
-      return NextResponse.json({ error: error.message }, { status: 403 });
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode || 403 });
     }
     return NextResponse.json({ error: error.message || 'Failed to fetch admin referral stats' }, { status: 500 });
   }

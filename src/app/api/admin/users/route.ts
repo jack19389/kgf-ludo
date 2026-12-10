@@ -1,26 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb, adminAuth } from '@/lib/firebase/admin';
-import { verifyRequestUser } from '@/lib/auth/server';
+import { verifyAdminSession, UnauthorizedError } from '@/lib/auth/server';
 
 export async function GET(req: NextRequest) {
   try {
-    const adminUserId = await verifyRequestUser(req);
-
-    // Verify admin role
-    const adminDoc = await adminDb.collection('users').doc(adminUserId).get();
-    if (!adminDoc.exists || !['ADMIN', 'SUPER_ADMIN'].includes(adminDoc.data()?.role)) {
-      return NextResponse.json({ error: 'Unauthorized. Admin access required.' }, { status: 403 });
-    }
+    await verifyAdminSession(req);
 
     const snapshot = await adminDb.collection('users').get();
     const users: any[] = [];
-    
+
     snapshot.forEach((doc) => {
       users.push({ id: doc.id, ...doc.data() });
     });
 
     return NextResponse.json({ success: true, users });
   } catch (error: any) {
+    if (error instanceof UnauthorizedError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode || 401 });
+    }
     console.error('Fetch users error:', error);
     return NextResponse.json({ error: error.message || 'Failed to fetch users' }, { status: 500 });
   }
@@ -28,13 +25,7 @@ export async function GET(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
-    const adminUserId = await verifyRequestUser(req);
-
-    // Verify admin role
-    const adminDoc = await adminDb.collection('users').doc(adminUserId).get();
-    if (!adminDoc.exists || !['ADMIN', 'SUPER_ADMIN'].includes(adminDoc.data()?.role)) {
-      return NextResponse.json({ error: 'Unauthorized. Admin access required.' }, { status: 403 });
-    }
+    const { uid: adminUserId } = await verifyAdminSession(req);
 
     const { searchParams } = new URL(req.url);
     const targetUserId = searchParams.get('userId');
@@ -153,6 +144,9 @@ export async function DELETE(req: NextRequest) {
       message: `User ${targetUserId} permanently deleted from Firestore (users, emailMappings, phoneMappings, referralCodes, wallets) and Authentication.`
     });
   } catch (error: any) {
+    if (error instanceof UnauthorizedError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode || 401 });
+    }
     console.error('Delete user error:', error);
     return NextResponse.json({ error: error.message || 'Failed to delete user' }, { status: 500 });
   }
@@ -160,13 +154,7 @@ export async function DELETE(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
-    const adminUserId = await verifyRequestUser(req);
-
-    // Verify admin role
-    const adminDoc = await adminDb.collection('users').doc(adminUserId).get();
-    if (!adminDoc.exists || !['ADMIN', 'SUPER_ADMIN'].includes(adminDoc.data()?.role)) {
-      return NextResponse.json({ error: 'Unauthorized. Admin access required.' }, { status: 403 });
-    }
+    const { uid: adminUserId } = await verifyAdminSession(req);
 
     const { targetUserId, status } = await req.json();
 

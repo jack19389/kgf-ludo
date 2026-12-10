@@ -1,14 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/admin';
-import { verifyRequestUser } from '@/lib/auth/server';
+import { verifyAdminSession, UnauthorizedError } from '@/lib/auth/server';
 
 export async function GET(req: NextRequest) {
   try {
-    const adminId = await verifyRequestUser(req);
-    const adminUser = await adminDb.collection('users').doc(adminId).get();
-    if (adminUser.data()?.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
-    }
+    await verifyAdminSession(req);
 
     const settingsRef = adminDb.collection('settings').doc('paymentConfig');
     const doc = await settingsRef.get();
@@ -39,17 +35,16 @@ export async function GET(req: NextRequest) {
       history: data.history || []
     });
   } catch (error: any) {
+    if (error instanceof UnauthorizedError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode || 401 });
+    }
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const adminId = await verifyRequestUser(req);
-    const adminUser = await adminDb.collection('users').doc(adminId).get();
-    if (adminUser.data()?.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
-    }
+    const { uid: adminId } = await verifyAdminSession(req);
 
     const body = await req.json();
     const { qrImageUrl, upiId, payeeName, rawQrData, qrApiUrl: customQrApiUrl } = body;
@@ -126,6 +121,9 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: true });
   } catch (error: any) {
+    if (error instanceof UnauthorizedError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode || 401 });
+    }
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }

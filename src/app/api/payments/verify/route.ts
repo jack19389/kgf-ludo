@@ -1,19 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/admin';
-import { verifyRequestUser } from '@/lib/auth/server';
+import { verifyAdminSession, UnauthorizedError } from '@/lib/auth/server';
 import { applyWalletCredit } from '@/lib/wallet/balance';
 import { QR_DEPOSIT_MAX_AMOUNT } from '@/lib/payments/depositRules';
 
 export async function POST(req: NextRequest) {
   try {
-    const adminId = await verifyRequestUser(req);
-
-    // Verify admin role
-    const adminUser = await adminDb.collection('users').doc(adminId).get();
-    const role = adminUser.data()?.role;
-    if (role !== 'ADMIN' && role !== 'SUPER_ADMIN') {
-      return NextResponse.json({ error: 'Unauthorized. Admin only.' }, { status: 403 });
-    }
+    const { uid: adminId } = await verifyAdminSession(req);
 
     const { orderId, action, rejectionReason, verificationConfirmed } = await req.json();
 
@@ -306,6 +299,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: true });
 
   } catch (error: any) {
+    if (error instanceof UnauthorizedError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode || 401 });
+    }
     console.error('Payment verification error:', error);
     return NextResponse.json({ error: error.message || 'Internal Server Error' }, { status: 400 });
   }

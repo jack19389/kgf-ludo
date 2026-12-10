@@ -1,16 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb, adminAuth } from '@/lib/firebase/admin';
-import { verifyRequestUser } from '@/lib/auth/server';
+import { verifyAdminSession, UnauthorizedError } from '@/lib/auth/server';
 
 export async function POST(req: NextRequest) {
   try {
-    const adminUserId = await verifyRequestUser(req);
-    
-    // Verify admin role
-    const adminDoc = await adminDb.collection('users').doc(adminUserId).get();
-    if (!adminDoc.exists || adminDoc.data()?.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Unauthorized. Admin access required.' }, { status: 403 });
-    }
+    await verifyAdminSession(req);
 
     const { targetUserId, email } = await req.json();
 
@@ -26,6 +20,9 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: true, message: `Successfully attached email ${email} to user.` });
   } catch (error: any) {
+    if (error instanceof UnauthorizedError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode || 401 });
+    }
     console.error('Attach Email Error:', error);
     let message = 'Failed to attach email';
     if (error.code === 'auth/email-already-exists') {

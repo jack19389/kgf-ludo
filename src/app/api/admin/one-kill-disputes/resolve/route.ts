@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb, ServerConfigError } from '@/lib/firebase/admin';
-import { verifyRequestUser, UnauthorizedError } from '@/lib/auth/server';
+import { verifyAdminSession, UnauthorizedError } from '@/lib/auth/server';
+import { ADMIN_SETTLEMENT_ROLES } from '@/lib/matches/verification';
 import {
   AdminOneKillReportDecision,
   OneKillReportError,
@@ -10,7 +11,9 @@ import {
 
 export async function POST(req: NextRequest) {
   try {
-    const callerId = await verifyRequestUser(req);
+    const { uid: callerId } = await verifyAdminSession(req, {
+      allowedRoles: ADMIN_SETTLEMENT_ROLES,
+    });
     const {
       reportId,
       decision,
@@ -42,7 +45,7 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error('[Admin One Kill Dispute Resolve Error]:', error);
     if (error instanceof UnauthorizedError) {
-      return NextResponse.json({ error: error.message }, { status: 403 });
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode || 403 });
     }
     if (error instanceof ServerConfigError) {
       return NextResponse.json({ error: error.message }, { status: 503 });

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb, ServerConfigError } from '@/lib/firebase/admin';
-import { verifyRequestUser, UnauthorizedError } from '@/lib/auth/server';
+import { verifyAdminSession, UnauthorizedError } from '@/lib/auth/server';
 import {
+  ADMIN_SETTLEMENT_ROLES,
   AdminDisputeAction,
   MatchVerificationError,
   declareMatchWinnerOrResolveDispute,
@@ -9,7 +10,9 @@ import {
 
 export async function POST(req: NextRequest) {
   try {
-    const callerId = await verifyRequestUser(req);
+    const { uid: callerId } = await verifyAdminSession(req, {
+      allowedRoles: ADMIN_SETTLEMENT_ROLES,
+    });
     const { matchId, action, winnerId, reason, extensionMinutes } = await req.json();
 
     if (!matchId || typeof matchId !== 'string') {
@@ -33,7 +36,7 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error('[Admin Dispute Resolve Error]:', error);
     if (error instanceof UnauthorizedError) {
-      return NextResponse.json({ error: error.message }, { status: 403 });
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode || 403 });
     }
     if (error instanceof ServerConfigError) {
       return NextResponse.json({ error: error.message }, { status: 503 });

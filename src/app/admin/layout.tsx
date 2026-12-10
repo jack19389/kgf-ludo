@@ -6,18 +6,27 @@ import {
   LayoutDashboard, Users, CreditCard, Swords, AlertOctagon, Settings, LogOut,
   LineChart, ScrollText, ShieldAlert, UserCog, Activity, LifeBuoy, FileClock,
   Gift, DownloadCloud, FileSignature, HardDrive, Flame, ArrowDownToLine, Share2,
-  Menu, X
+  Menu, X, Lock
 } from "lucide-react";
 import { useAuth } from "@/providers/AuthProvider";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { signOut } from "firebase/auth";
-import { auth } from "@/lib/firebase/config";
+import { doc, onSnapshot } from "firebase/firestore";
+import toast from "react-hot-toast";
+import { auth, db } from "@/lib/firebase/config";
 import { useAdminSectionBadges } from "@/lib/admin/useAdminSectionBadges";
 import {
   AdminBadgeHref,
   formatAdminBadgeCount,
   isAuthorizedAdminRole,
 } from "@/lib/admin/sectionBadges";
+import { isSuperAdminAccount } from "@/lib/admin/sessions";
+import {
+  clearStoredAdminSessionId,
+  logoutAdminSessionWithServer,
+  registerAdminSessionWithServer,
+  sendAdminSessionHeartbeat,
+} from "@/lib/admin/clientSession";
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const { user, profile, loading } = useAuth();
@@ -78,8 +87,131 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     !!profile &&
     isAuthorizedAdminRole(profile.role);
 
+  const isSuperAdmin = isSuperAdminAccount({
+    role: profile?.role,
+    email: profile?.email || user?.email || null,
+  });
+
+  const [sessionReady, setSessionReady] = useState(false);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const kickingOutRef = useRef(false);
+
+  const forceRemoteSignOut = useCallback(
+    async (message: string) => {
+      if (kickingOutRef.current) return;
+      kickingOutRef.current = true;
+      clearStoredAdminSessionId();
+      setSessionReady(false);
+      setActiveSessionId(null);
+      toast.error(message);
+      try {
+        await fetch('/api/admin/sessions/logout', { method: 'POST' });
+      } catch {}
+      try {
+        if (auth) await signOut(auth);
+      } catch {}
+      router.replace('/admin/login');
+    },
+    [router]
+  );
+
+  // Register/verify device session on mount & periodically check revocation
+  useEffect(() => {
+    if (!isAuthorized || !user) {
+      setSessionReady(false);
+      setActiveSessionId(null);
+      return;
+    }
+
+    let cancelled = false;
+    kickingOutRef.current = false;
+
+    const verifySession = async () => {
+      try {
+        const token = await user.getIdToken();
+        const res = await registerAdminSessionWithServer({
+          idToken: token,
+          explicitLogin: false,
+        });
+        if (cancelled) return;
+        if (!res.ok) {
+          await forceRemoteSignOut(
+            res.error || 'Your admin session was revoked or expired. Please sign in again.'
+          );
+          return;
+        }
+        setActiveSessionId(res.sessionId);
+        setSessionReady(true);
+      } catch {
+        if (!cancelled) {
+          await forceRemoteSignOut('Unable to verify admin session. Please log in again.');
+        }
+      }
+    };
+
+    verifySession();
+
+    const runHeartbeat = async () => {
+      if (cancelled || kickingOutRef.current || !auth?.currentUser) return;
+      try {
+        const token = await auth.currentUser.getIdToken();
+        const hb = await sendAdminSessionHeartbeat(token);
+        if (!cancelled && !hb.active) {
+          await forceRemoteSignOut(
+            hb.error || 'This device has been remotely logged out by the Super Admin.'
+          );
+        }
+      } catch {
+        // ignore transient offline checks
+      }
+    };
+
+    const intervalId = setInterval(runHeartbeat, 20000);
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        runHeartbeat();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [isAuthorized, user, forceRemoteSignOut]);
+
+  // Real-time Firestore listener on current admin session for instant (<500ms) remote logout
+  useEffect(() => {
+    if (!isAuthorized || !sessionReady || !activeSessionId || !db) return;
+
+    const sessionRef = doc(db, 'adminSessions', activeSessionId);
+    const unsubscribe = onSnapshot(
+      sessionRef,
+      (snap) => {
+        if (!snap.exists()) {
+          forceRemoteSignOut('Your admin session no longer exists. Please sign in again.');
+          return;
+        }
+        const data = snap.data();
+        if (data?.status === 'REVOKED') {
+          forceRemoteSignOut('This device was remotely logged out by the Super Admin.');
+        } else if (data?.status === 'EXPIRED' || (data?.expiresAt && Number(data.expiresAt) <= Date.now())) {
+          forceRemoteSignOut('Your admin session has expired. Please sign in again.');
+        }
+      },
+      () => {
+        // Fallback heartbeat handles verification if listener is unavailable
+      }
+    );
+
+    return () => unsubscribe();
+  }, [isAuthorized, sessionReady, activeSessionId, forceRemoteSignOut]);
+
   const { counts: sectionBadges, totalPendingCount } = useAdminSectionBadges({
-    enabled: isAuthorized,
+    enabled: isAuthorized && sessionReady,
     adminUid: user?.uid || profile?.uid || null,
   });
 
@@ -161,7 +293,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     return <main className="min-h-screen bg-[#0a0a0f] font-sans">{children}</main>;
   }
 
-  if (loading || !profile || !['ADMIN', 'SUPER_ADMIN'].includes(profile.role)) {
+  if (loading || !profile || !['ADMIN', 'SUPER_ADMIN'].includes(profile.role) || !sessionReady) {
     return <div className="min-h-screen flex items-center justify-center bg-[#0a0a0f] text-white">Verifying Access...</div>;
   }
 
@@ -181,6 +313,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         { name: "User Management", href: "/admin/users", icon: Users },
         { name: "Fraud Monitoring", href: "/admin/fraud", icon: ShieldAlert },
         { name: "Admin Roles", href: "/admin/roles", icon: UserCog },
+        ...(isSuperAdmin
+          ? [{ name: "🔐 Admin Login & Devices", href: "/admin/devices", icon: Lock }]
+          : []),
       ]
     },
     {
@@ -256,9 +391,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       <div className="p-4 border-t border-gray-800">
         <button
           type="button"
-          onClick={() => {
+          onClick={async () => {
             onNavigate?.();
-            if (auth) signOut(auth);
+            try {
+              const token = auth?.currentUser ? await auth.currentUser.getIdToken() : null;
+              await logoutAdminSessionWithServer(token);
+            } catch {}
+            if (auth) await signOut(auth);
           }}
           className="flex items-center gap-3 text-gray-500 hover:text-red-400 w-full px-4 py-2.5 rounded-lg hover:bg-gray-800/60 transition-colors min-h-[44px] md:min-h-0"
         >

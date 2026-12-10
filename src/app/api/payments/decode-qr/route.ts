@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyRequestUser, UnauthorizedError } from '@/lib/auth/server';
+import { verifyAdminSession, UnauthorizedError } from '@/lib/auth/server';
 import { adminDb } from '@/lib/firebase/admin';
 import { v2 as cloudinary } from 'cloudinary';
 import sharp from 'sharp';
@@ -193,11 +193,7 @@ function extractUpiDetails(text: string): { upiId: string; payeeName: string } {
 
 export async function POST(req: NextRequest) {
   try {
-    const adminId = await verifyRequestUser(req);
-    const adminUser = await adminDb.collection('users').doc(adminId).get();
-    if (adminUser.data()?.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Unauthorized. Admin only.' }, { status: 403 });
-    }
+    await verifyAdminSession(req);
 
     const contentType = req.headers.get('content-type') || '';
     let imageBuffer: Buffer;
@@ -267,7 +263,7 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error('[Decode QR API] Error:', error);
     if (error instanceof UnauthorizedError) {
-      return NextResponse.json({ error: error.message }, { status: 401 });
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode || 401 });
     }
     return NextResponse.json({ error: error.message || 'Failed to process QR image' }, { status: 500 });
   }

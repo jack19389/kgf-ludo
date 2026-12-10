@@ -161,6 +161,20 @@ service cloud.firestore {
     // Collection: matchReports/{reportId}
     // Access: Admins and Reviewers read all; participants (reporterId/reportedUserId) read verified Classic/1-Kill reports; client writes strictly forbidden.
     //
+    // Collection: adminSessions/{sessionId}
+    // Fields: sessionId, adminUid, adminName, adminEmail, adminRole, deviceId, deviceType,
+    //   os, browser, userAgent, ipAddress, approximateLocation, loginAt, lastActiveAt,
+    //   expiresAt, status ('ACTIVE' | 'EXPIRED' | 'REVOKED'), firebaseAuthTime,
+    //   revokedAt, revokedByUid, revokedByEmail, revokeReason, createdAt, updatedAt.
+    // Access: Super Admins read all; Admins read only their own session documents
+    //   (for real-time onSnapshot remote-logout detection); all client writes strictly forbidden (Admin SDK only).
+    //
+    // Collection: adminLoginHistory/{eventId}
+    // Fields: id, eventType ('LOGIN_SUCCESS' | 'LOGIN_FAILED' | 'LOGOUT' | 'REMOTE_LOGOUT' | 'SESSION_EXPIRED'),
+    //   adminUid, adminName, adminEmail, adminRole, sessionId, deviceId, deviceType, os, browser,
+    //   ipAddress, approximateLocation, details, actorUid, actorEmail, timestamp.
+    // Access: Super Admins read only; normal admins and non-admins denied; all client writes strictly forbidden (Admin SDK only).
+    //
     // ===============================================================
 
     // ===============================================================
@@ -803,7 +817,29 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
-    // 19. Default Deny Fallback
+    // 19. Admin Device Sessions collection (Admin SDK writes only)
+    // Super Admins can read all admin sessions; normal Admins can only read/watch their own session docs.
+    match /adminSessions/{sessionId} {
+      allow get: if isSuperAdmin() || (
+        isAdmin() &&
+        resource != null &&
+        resource.data.adminUid == request.auth.uid
+      );
+      allow list: if isSuperAdmin() || (
+        isAdmin() &&
+        resource.data.adminUid == request.auth.uid
+      );
+      allow create, update, delete: if false;
+    }
+
+    // 20. Admin Login & Security History collection (immutable, Admin SDK writes only)
+    // Strictly readable by Super Admins only; normal admins cannot view or modify login history.
+    match /adminLoginHistory/{eventId} {
+      allow read: if isSuperAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // 21. Default Deny Fallback
     match /{document=**} {
       allow read, write: if false;
     }

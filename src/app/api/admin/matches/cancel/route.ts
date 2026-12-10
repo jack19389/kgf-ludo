@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/admin';
-import { verifyRequestUser, UnauthorizedError } from '@/lib/auth/server';
+import { verifyAdminSession, UnauthorizedError } from '@/lib/auth/server';
 import { getUserMatchmakingLockRef, releaseUserMatchmakingLockInTx } from '@/lib/matches/matchmaking';
 import { getVerifiedGameMode, MATCH_REPORTS_COLLECTION, REPORT_STATUSES } from '@/lib/matches/constants';
 import { applyWalletCredit } from '@/lib/wallet/balance';
@@ -9,15 +9,7 @@ const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN', 'REVIEWER'];
 
 export async function POST(req: NextRequest) {
   try {
-    const callerId = await verifyRequestUser(req);
-
-    // Verify caller is admin
-    const callerRef = adminDb.collection('users').doc(callerId);
-    const callerDoc = await callerRef.get();
-    const callerRole = callerDoc.data()?.role;
-    if (!callerDoc.exists || !callerRole || !ADMIN_ROLES.includes(callerRole)) {
-      throw new UnauthorizedError('Only admins can cancel matches');
-    }
+    const { uid: callerId } = await verifyAdminSession(req, { allowedRoles: ADMIN_ROLES });
 
     const { matchId } = await req.json();
 
