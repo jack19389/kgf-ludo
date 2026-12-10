@@ -1,36 +1,167 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { 
   LayoutDashboard, Users, CreditCard, Swords, AlertOctagon, Settings, LogOut,
   LineChart, ScrollText, ShieldAlert, UserCog, Activity, LifeBuoy, FileClock,
-  Gift, DownloadCloud, FileSignature, HardDrive, AlertTriangle, Flame, ArrowDownToLine
+  Gift, DownloadCloud, FileSignature, HardDrive, Flame, ArrowDownToLine, Share2,
+  Menu, X
 } from "lucide-react";
 import { useAuth } from "@/providers/AuthProvider";
-import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase/config";
+import { useAdminSectionBadges } from "@/lib/admin/useAdminSectionBadges";
+import {
+  AdminBadgeHref,
+  formatAdminBadgeCount,
+  isAuthorizedAdminRole,
+} from "@/lib/admin/sectionBadges";
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  const { profile, loading } = useAuth();
+  const { user, profile, loading } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const drawerRef = useRef<HTMLDialogElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const sheetRef = useRef<HTMLElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const hasEnteredRef = useRef(false);
 
   useEffect(() => {
     if (!loading && pathname !== '/admin/login') {
-      if (!profile || profile.role !== 'ADMIN') {
+      if (!profile || !['ADMIN', 'SUPER_ADMIN'].includes(profile.role)) {
         router.push("/admin/login");
       }
     }
   }, [profile, loading, router, pathname]);
 
+  const closeDrawer = useCallback(() => {
+    const drawer = drawerRef.current;
+    const scroller = scrollerRef.current;
+    if (!drawer || !drawer.open) return;
+    if (scroller && hasEnteredRef.current) {
+      scroller.scrollTo({ left: scroller.offsetWidth, behavior: 'auto' });
+    } else {
+      drawer.close();
+      setMobileMenuOpen(false);
+    }
+  }, []);
+
+  const openDrawer = useCallback(async () => {
+    const drawer = drawerRef.current;
+    const scroller = scrollerRef.current;
+    if (!drawer || !scroller) return;
+
+    hasEnteredRef.current = false;
+    if (!drawer.open) {
+      drawer.showModal();
+    }
+
+    if (typeof CSS !== 'undefined' && !CSS.supports('scroll-initial-target', 'nearest')) {
+      scroller.scrollTo({ left: scroller.offsetWidth, behavior: 'instant' as ScrollBehavior });
+      await new Promise((r) =>
+        requestAnimationFrame(() => requestAnimationFrame(r))
+      );
+    }
+
+    scroller.scrollTo({ left: 0, behavior: 'auto' });
+    closeBtnRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  const isAuthorized =
+    pathname !== '/admin/login' &&
+    !loading &&
+    !!profile &&
+    isAuthorizedAdminRole(profile.role);
+
+  const { counts: sectionBadges, totalPendingCount } = useAdminSectionBadges({
+    enabled: isAuthorized,
+    adminUid: user?.uid || profile?.uid || null,
+  });
+
+  // Track swipe/snap position via IntersectionObserver and fallback backdrop opacity
+  useEffect(() => {
+    if (!isAuthorized) return;
+    const drawer = drawerRef.current;
+    const scroller = scrollerRef.current;
+    const sheet = sheetRef.current;
+    if (!drawer || !scroller || !sheet) return;
+
+    const visibleThreshold = Math.max(0.01, 1 / Math.max(window.innerWidth, 320));
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (!entry) return;
+        if (entry.intersectionRatio >= visibleThreshold) {
+          hasEnteredRef.current = true;
+          setMobileMenuOpen(true);
+        } else if (drawer.open && hasEnteredRef.current) {
+          hasEnteredRef.current = false;
+          drawer.close();
+          setMobileMenuOpen(false);
+        }
+      },
+      { root: drawer, threshold: [visibleThreshold, 1] }
+    );
+    observer.observe(sheet);
+
+    const handleScrollFallback = () => {
+      if (typeof CSS !== 'undefined' && !CSS.supports('animation-timeline: scroll()')) {
+        const width = sheet.offsetWidth || 1;
+        const ratio = Math.max(0, Math.min(1, 1 - scroller.scrollLeft / width));
+        drawer.style.setProperty('--drawer-backdrop', String(ratio));
+      }
+    };
+
+    const handleCancel = (e: Event) => {
+      if (e.cancelable) {
+        e.preventDefault();
+        closeDrawer();
+      }
+    };
+
+    const handleDialogClose = () => {
+      hasEnteredRef.current = false;
+      setMobileMenuOpen(false);
+    };
+
+    const mql = window.matchMedia('(min-width: 1024px)');
+    const handleMediaChange = (e: MediaQueryListEvent) => {
+      if (e.matches && drawer.open) {
+        hasEnteredRef.current = false;
+        drawer.close();
+        setMobileMenuOpen(false);
+      }
+    };
+
+    scroller.addEventListener('scroll', handleScrollFallback, { passive: true });
+    drawer.addEventListener('cancel', handleCancel);
+    drawer.addEventListener('close', handleDialogClose);
+    mql.addEventListener('change', handleMediaChange);
+
+    return () => {
+      observer.disconnect();
+      scroller.removeEventListener('scroll', handleScrollFallback);
+      drawer.removeEventListener('cancel', handleCancel);
+      drawer.removeEventListener('close', handleDialogClose);
+      mql.removeEventListener('change', handleMediaChange);
+    };
+  }, [isAuthorized, closeDrawer]);
+
+  // Close mobile drawer automatically on route transitions
+  useEffect(() => {
+    closeDrawer();
+  }, [pathname, closeDrawer]);
+
   if (pathname === '/admin/login') {
     return <main className="min-h-screen bg-[#0a0a0f] font-sans">{children}</main>;
   }
 
-  if (loading || !profile || profile.role !== 'ADMIN') {
+  if (loading || !profile || !['ADMIN', 'SUPER_ADMIN'].includes(profile.role)) {
     return <div className="min-h-screen flex items-center justify-center bg-[#0a0a0f] text-white">Verifying Access...</div>;
   }
 
@@ -60,12 +191,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         { name: "Match Settlement", href: "/admin/matches", icon: Swords },
         { name: "Public Games", href: "/admin/public-games", icon: Flame },
         { name: "Disputes & Evidence", href: "/admin/disputes", icon: AlertOctagon },
+        { name: "Wrong Mode Disputes", href: "/admin/one-kill-disputes", icon: ShieldAlert },
       ]
     },
     {
       title: "Growth & Content",
       items: [
         { name: "Promotions & Bonus", href: "/admin/promotions", icon: Gift },
+        { name: "Referral Program", href: "/admin/referrals", icon: Share2 },
         { name: "CMS & Legal Pages", href: "/admin/cms", icon: FileSignature },
       ]
     },
@@ -81,43 +214,141 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     }
   ];
 
+  const currentPageName =
+    modules.flatMap((m) => m.items).find((item) => item.href === pathname)?.name || "Admin Panel";
+
+  const renderSidebarNav = (onNavigate?: () => void) => (
+    <>
+      <nav className="flex-1 px-4 space-y-6 mt-2 md:mt-4 overflow-y-auto pb-4 custom-scrollbar">
+        {modules.map((module) => (
+          <div key={module.title}>
+            <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2 px-4">{module.title}</p>
+            <div className="space-y-1">
+              {module.items.map((item) => {
+                const Icon = item.icon;
+                const active = pathname === item.href;
+                const badgeCount = sectionBadges[item.href as AdminBadgeHref] || 0;
+                const badgeText = formatAdminBadgeCount(badgeCount);
+                return (
+                  <Link
+                    key={item.name}
+                    href={item.href}
+                    onClick={onNavigate}
+                    className={`flex items-center gap-3 px-4 py-2.5 md:py-2 rounded-lg transition-colors text-sm min-h-[44px] md:min-h-0 ${active ? (item.name === "Emergency Controls" ? "bg-red-500/20 text-red-500 font-bold border border-red-500/30" : "bg-neon-purple/20 text-neon-purple font-bold border border-neon-purple/30") : (item.name === "Emergency Controls" ? "text-red-400/70 hover:text-red-400 hover:bg-gray-800" : "text-gray-400 hover:text-white hover:bg-gray-800")}`}
+                  >
+                    <Icon size={18} className="shrink-0" />
+                    <span className="truncate flex-1">{item.name}</span>
+                    {badgeCount > 0 && (
+                      <span
+                        aria-label={`${badgeCount} pending items in ${item.name}`}
+                        className="ml-auto inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 rounded-full bg-red-500 text-white text-[11px] font-black shadow-[0_0_10px_rgba(239,68,68,0.45)] shrink-0"
+                      >
+                        {badgeText}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </nav>
+      <div className="p-4 border-t border-gray-800">
+        <button
+          type="button"
+          onClick={() => {
+            onNavigate?.();
+            if (auth) signOut(auth);
+          }}
+          className="flex items-center gap-3 text-gray-500 hover:text-red-400 w-full px-4 py-2.5 rounded-lg hover:bg-gray-800/60 transition-colors min-h-[44px] md:min-h-0"
+        >
+          <LogOut size={18} className="shrink-0" />
+          <span>Logout</span>
+        </button>
+      </div>
+    </>
+  );
+
   return (
-    <div className="flex min-h-screen bg-[#0a0a0f] text-gray-200 font-sans">
-      {/* Sidebar */}
-      <aside className="w-64 bg-[#111118] border-r border-gray-800 flex flex-col">
+    <div className="flex flex-col lg:flex-row min-h-dvh bg-[#0a0a0f] text-gray-200 font-sans overflow-x-clip">
+      {/* Phone & Tablet Sticky Top Header */}
+      <header className="lg:hidden sticky top-0 z-30 bg-[#111118]/95 backdrop-blur-md border-b border-gray-800 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-3 safe-top">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={openDrawer}
+            aria-label="Open admin menu"
+            aria-expanded={mobileMenuOpen}
+            aria-controls="admin-mobile-drawer"
+            className="relative inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-xl bg-gray-800/80 border border-gray-700 text-gray-200 hover:text-white hover:border-neon-purple/50 active:scale-95 transition-all shrink-0"
+          >
+            <Menu size={22} />
+            {totalPendingCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-black flex items-center justify-center shadow-[0_0_8px_rgba(239,68,68,0.6)]">
+                {formatAdminBadgeCount(totalPendingCount)}
+              </span>
+            )}
+          </button>
+          <div className="min-w-0">
+            <p className="text-xs font-black text-white tracking-wider leading-tight truncate">
+              KGF Ludo <span className="text-neon-pink">ADMIN</span>
+            </p>
+            <p className="text-[11px] font-medium text-neon-purple truncate">{currentPageName}</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-neon-purple/15 text-neon-purple border border-neon-purple/30 shrink-0">
+            {profile.role === 'SUPER_ADMIN' ? 'Super' : 'Admin'}
+          </span>
+        </div>
+      </header>
+
+      {/* Mobile Modal Navigation Drawer */}
+      <dialog
+        id="admin-mobile-drawer"
+        ref={drawerRef}
+        aria-label="Admin navigation drawer"
+        onClick={(e) => {
+          if (sheetRef.current && !sheetRef.current.contains(e.target as Node)) {
+            closeDrawer();
+          }
+        }}
+        className="admin-drawer lg:hidden"
+      >
+        <div ref={scrollerRef} className="admin-drawer-scroller">
+          <aside ref={sheetRef} className="admin-drawer-sheet bg-[#111118] border-r border-gray-800 flex flex-col">
+            <div className="px-4 py-4 border-b border-gray-800 flex items-center justify-between gap-2">
+              <h2 className="text-base font-black text-white tracking-wider">
+                KGF Ludo <span className="text-neon-pink">ADMIN</span>
+              </h2>
+              <button
+                ref={closeBtnRef}
+                type="button"
+                onClick={closeDrawer}
+                autoFocus
+                aria-label="Close navigation menu"
+                className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-xl bg-gray-800/70 text-gray-300 hover:text-white hover:bg-gray-700 transition-colors"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            {renderSidebarNav(closeDrawer)}
+          </aside>
+        </div>
+      </dialog>
+
+      {/* Laptop / Desktop Sidebar */}
+      <aside className="hidden lg:flex lg:w-64 lg:shrink-0 bg-[#111118] border-r border-gray-800 flex-col lg:sticky lg:top-0 lg:h-dvh">
         <div className="p-6">
-          <h1 className="text-2xl font-black text-white tracking-wider">
-            LUDOX <span className="text-neon-pink">ADMIN</span>
+          <h1 className="text-xl font-black text-white tracking-wider">
+            KGF Ludo <span className="text-neon-pink">ADMIN</span>
           </h1>
         </div>
-        
-        <nav className="flex-1 px-4 space-y-6 mt-4 overflow-y-auto pb-4 custom-scrollbar">
-          {modules.map((module) => (
-            <div key={module.title}>
-              <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2 px-4">{module.title}</p>
-              <div className="space-y-1">
-                {module.items.map((item) => {
-                  const Icon = item.icon;
-                  const active = pathname === item.href;
-                  return (
-                    <Link key={item.name} href={item.href} className={`flex items-center gap-3 px-4 py-2 rounded-lg transition-colors text-sm ${active ? (item.name === "Emergency Controls" ? "bg-red-500/20 text-red-500 font-bold border border-red-500/30" : "bg-neon-purple/20 text-neon-purple font-bold border border-neon-purple/30") : (item.name === "Emergency Controls" ? "text-red-400/70 hover:text-red-400 hover:bg-gray-800" : "text-gray-400 hover:text-white hover:bg-gray-800")}`}>
-                      <Icon size={18} />
-                      {item.name}
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </nav>        <div className="p-4 border-t border-gray-800">
-          <button onClick={() => { if (auth) signOut(auth); }} className="flex items-center gap-3 text-gray-500 hover:text-red-400 w-full px-4 py-2">
-            <LogOut size={18} /> Logout
-          </button>
-        </div>
+        {renderSidebarNav()}
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 overflow-y-auto">
+      <main className="flex-1 min-w-0 w-full overflow-y-auto">
         {children}
       </main>
     </div>

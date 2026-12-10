@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { adminAuth } from '@/lib/firebase/admin';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { toIndiaE164Phone } from '@/lib/utils/phone';
 
 export async function POST(req: Request) {
   try {
@@ -15,11 +16,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Missing phone number or password' }, { status: 400 });
     }
 
-    let cleanPhone = phoneNumber.replace(/[^0-9+]/g, '');
-    if (!cleanPhone.startsWith('+')) {
-      if (cleanPhone.length === 10) cleanPhone = '+91' + cleanPhone;
-      else if (cleanPhone.length === 12 && cleanPhone.startsWith('91')) cleanPhone = '+' + cleanPhone;
-      else cleanPhone = '+91' + cleanPhone;
+    const cleanPhone = toIndiaE164Phone(String(phoneNumber));
+    if (!cleanPhone) {
+      return NextResponse.json({ error: 'Please enter a valid 10-digit mobile number.' }, { status: 400 });
     }
 
     // 1. Lookup user by phone number to get their email

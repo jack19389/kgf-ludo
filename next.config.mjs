@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: false,
+  serverExternalPackages: ['tesseract.js'],
   experimental: {
     optimizePackageImports: ['lucide-react', 'framer-motion'],
   },
@@ -55,7 +56,7 @@ const nextConfig = {
       },
     ],
   },
-  allowedDevOrigins: ['192.168.31.46', 'localhost', '127.0.0.1'],
+  allowedDevOrigins: ['172.20.10.3', '10.215.165.14', '10.52.85.14', '192.168.31.46', 'localhost', '127.0.0.1'],
 };
 
 export default nextConfig;

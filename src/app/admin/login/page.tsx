@@ -25,7 +25,8 @@ export default function AdminLoginPage() {
       
       // 2. Verify admin role
       const profileDoc = await getDoc(doc(db, "users", userCredential.user.uid));
-      if (!profileDoc.exists() || profileDoc.data().role !== "ADMIN") {
+      const userRole = profileDoc.data()?.role;
+      if (!profileDoc.exists() || !['ADMIN', 'SUPER_ADMIN'].includes(userRole)) {
         await auth.signOut();
         throw new Error("Access Denied: You do not have administrator privileges.");
       }
@@ -41,17 +42,17 @@ export default function AdminLoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#050508] relative overflow-hidden">
+    <div className="min-h-dvh flex items-center justify-center bg-[#050508] relative overflow-hidden px-4 py-8">
       {/* Background decorations */}
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-neon-purple/20 rounded-full blur-[120px] pointer-events-none" />
       
-      <div className="bg-[#0a0a0f] border border-gray-800 p-8 rounded-2xl w-full max-w-md shadow-2xl relative z-10 animate-in fade-in zoom-in-95 duration-500">
+      <div className="bg-[#0a0a0f] border border-gray-800 p-6 sm:p-8 rounded-2xl w-full max-w-md shadow-2xl relative z-10 animate-in fade-in zoom-in-95 duration-500">
         
         <div className="flex flex-col items-center mb-8">
           <div className="w-16 h-16 bg-neon-purple/10 border border-neon-purple/30 rounded-2xl flex items-center justify-center mb-4 shadow-[0_0_15px_rgba(139,92,246,0.3)]">
             <ShieldCheck className="text-neon-purple" size={32} />
           </div>
-          <h1 className="text-2xl font-black text-white tracking-widest uppercase">LUDOX <span className="text-neon-pink">SECURE</span></h1>
+          <h1 className="text-xl sm:text-2xl font-black text-white tracking-wider uppercase text-center">KGF Ludo <span className="text-neon-pink">SECURE</span></h1>
           <p className="text-gray-400 text-sm mt-2 text-center">Restricted Access. Admins Only.</p>
         </div>
 
@@ -64,7 +65,7 @@ export default function AdminLoginPage() {
                 type="email" 
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@ludox.com"
+                placeholder="admin@kgfludo.com"
                 className="w-full bg-[#14141e] border border-gray-800 text-white pl-10 pr-4 py-3 rounded-lg focus:outline-none focus:border-neon-purple focus:ring-1 focus:ring-neon-purple transition-colors"
                 required
               />

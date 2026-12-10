@@ -2,85 +2,810 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    
+
+    // ===============================================================
+    // Assumed Data Model & Architecture
+    // ===============================================================
+    //
+    // Application: KGF Ludo (Skill Gaming / Real-Money Platform)
+    // Mode: Locked-down Production Mode (Zero test-mode catch-alls)
+    // Architecture: Sensitive financial operations, matchmaking, room code
+    // submissions (/api/matches/room-code), status transitions
+    // (/api/matches/status), match joining (/api/matches/join), 7-minute
+    // screenshot verification (/api/matches/complete, /api/matches/evidence,
+    // /api/matches/evidence/finalize), settlement (/api/matches/settle),
+    // cancellations (/api/matches/cancel), deposits (/api/payments/*),
+    // referral payouts (/api/referrals/*), and scheduled Cloud Functions execute
+    // atomically via verified backend routes using Firebase Admin SDK.
+    // Firebase Admin SDK bypasses security rules, while the Client SDK connects
+    // for real-time reads, status listeners, and strictly validated submissions.
+    //
+    // Collection: users/{userId}
+    // Document ID: Firebase Auth UID
+    // Fields:
+    //   - uid: string (required, immutable) - matches document ID and Auth UID
+    //   - phoneNumber: string (optional, 5-25 chars) - user phone number
+    //   - phoneVerified: bool (optional) - phone verification status
+    //   - email: string (optional, 3-150 chars) - user email address
+    //   - displayName: string (optional, 1-100 chars) - display name
+    //   - photoURL: string (optional, 1-500 chars) - avatar image URL
+    //   - balance: number (required, immutable by clients) - wallet coin balance (verified admin penalties and debt adjustments may allow negative balances < 0)
+    //   - lockedBalance: number (required, immutable by clients) - coins held in active matches
+    //   - role: string (required, immutable by non-admins) - 'USER' | 'ADMIN' | 'SUPER_ADMIN' | 'FINANCE_ADMIN' | 'MODERATOR' | 'REVIEWER'
+    //   - referralCode: string (optional, 4-20 chars) - user's unique referral invite code
+    //   - referredBy: string (optional) - UID of referrer who invited this user
+    //   - referralCount: number (optional) - count of users referred
+    //   - createdAt: number | timestamp (optional) - creation timestamp
+    //   - status: string (optional, 1-20 chars) - 'ACTIVE' | 'BANNED'
+    //   - totalPenalties: number (optional, immutable by clients) - cumulative penalty coins deducted (e.g. 1 Kill wrong-mode penalties)
+    //   - lastPenaltyAt: number (optional, immutable by clients) - server epoch ms of most recent penalty
+    // Access: Owner, Admins, and Staff read; user creation/deletion/profile edits execute via Admin SDK (/api/auth/register, /api/profile/update, /api/admin/users); Admins may update role/status via validated admin action.
+    //
+    // Subcollection: users/{userId}/matchmaking/{lockId}
+    // Document ID: 'current' (race-safe per-user matchmaking lock)
+    // Access: Owner, Admins, and Staff read; client writes strictly forbidden.
+    //
+    // Collection: matches/{matchId}
+    // Fields: matchId, publicGameId, gameMode ('CLASSIC' | 'ONE_KILL' | null),
+    //   gameModeVerified, gameModeStatus, gameModeNeedsAdminReview, gameModeAuditReason,
+    //   gameModeReviewedBy, gameModeAuditedAt, gameModeMigratedFromLegacy,
+    //   roomCodeWarningConfirmedByCreator, roomCodeWarningConfirmedByJoiner,
+    //   wrongModeReportId, wrongModeReportIds, wrongModeDisputeOutcome,
+    //   oneKillPenaltyApplied, oneKillPenaltyAmount, oneKillPenaltyShortfall,
+    //   oneKillPenaltyBalanceBefore, oneKillPenaltyBalanceAfter, oneKillPenaltyDebtAfter,
+    //   oneKillPenaltyAdminId, oneKillPenaltyUserId, oneKillPenaltyTxId,
+    //   playerA, playerAName, playerB, playerBName, entryAmount, poolAmount, winnerPrize,
+    //   platformFee, feePercent, originalPlatformFee, winnerExtraWinningAmount,
+    //   referralCommissionPercentage, referralCommissionAmount, finalPlatformFee,
+    //   status, roomCode, roomCodeSubmittedAt, roomCodeSubmittedBy, roomCodeUpdatedAt,
+    //   roomCodeUpdatedBy, roomCodeHistory, statusHistory, evidence, matchCompletedAt,
+    //   resultSubmissionStartedAt, evidenceDeadlineAt, evidenceWindowMs,
+    //   provisionalWinner, decisionReason, decisionFinalized, settlementPolicy,
+    //   settlementId, verifiedWinner, settled, createdAt, etc.
+    // Access: Participants (playerA/playerB), Admins, and Reviewers read; all client writes strictly forbidden.
+    //
+    // Collection: publicGames/{gameId}
+    // Fields: gameId, listingId, creatorId, creatorName, gameMode, gameModeVerified,
+    //   gameModeStatus, gameModeNeedsAdminReview, roomCodeWarningConfirmed, entryFee,
+    //   feePercent, potentialPlatformFee, status, joinedBy, joinedByName, joinedAt,
+    //   matchId, coinsLocked, coinsReleased, hasRoomCode, createdAt, updatedAt, expiresAt.
+    // Access: Admins/Reviewers read all; authenticated users read open/waiting lobby listings or their own created/joined listings; all client writes strictly forbidden.
+    //
+    // Collection: publicGameSecrets/{gameId}
+    // Access: Deny all client access (Admin SDK only).
+    //
+    // Collection: paymentRequests/{paymentId} & payments/{paymentId}
+    // Fields: orderId, userId, userName, userPhone, depositMethod ('QR_ONLY' | 'UPI_ID_MANUAL'),
+    //   requestedCoins, paymentAmount, currency, upiId, payeeName, qrImageUrl, utr,
+    //   utrNormalized, screenshotUrl, status, paymentStatus, creditedCoins, createdAt, expiresAt, etc.
+    // Access: Owner reads own records; Admins read all; all client writes strictly forbidden (server APIs / webhooks only).
+    //
+    // Collection: depositDrafts/{orderId}
+    // Purpose: Private pre-submission draft for > ₹2,000 UPI_ID_MANUAL deposits until screenshot + 12-digit UTR are submitted.
+    // Access: Deny all client access (Admin SDK only).
+    //
+    // Collection: usedPaymentUtrs/{utr}
+    // Purpose: Global UTR deduplication lock preventing duplicate UTR reuse across deposits.
+    // Access: Deny all client access (Admin SDK only).
+    //
+    // Collection: activePaymentAmounts/{amountKey}
+    // Access: Deny all client access (Admin SDK only).
+    //
+    // Collection: withdrawRequests/{requestId}
+    // Fields:
+    //   - userId: string (required) - requester UID
+    //   - userName: string (optional, 1-100 chars)
+    //   - userPhone: string (optional, 1-25 chars)
+    //   - amount: number (required, >= 500, <= user balance, positive balance required)
+    //   - method: string (required, 'UPI' | 'PHONE' | 'QR' | 'BANK')
+    //   - paymentAddress: string (required, 1-500 chars)
+    //   - upiId: string (optional, 1-500 chars)
+    //   - status: string (required, 'PENDING' on client create)
+    //   - createdAt: number | timestamp (required)
+    // Access: Owner reads and creates ('PENDING', >= 500, sufficient positive balance, not banned); Admins read all; client update and delete strictly forbidden (handled via /api/withdrawals/cancel & /api/withdrawals/verify).
+    //
+    // Collection: coinTransactions/{txId}
+    // Access: Owner reads own records; Admins read all; client writes strictly forbidden.
+    //
+    // Collection: settings/{settingId}
+    // Documents:
+    //   - Public/App config: 'platform', 'landing_page', 'cms', 'referrals'
+    //   - Sensitive Admin payment config: 'paymentConfig' (UPI ID, QR template, history)
+    // Access: Admins read all; non-admin/public read strictly restricted to ['platform', 'landing_page', 'referrals', 'cms'] (denying 'paymentConfig'); Admins may write non-paymentConfig settings docs.
+    //
+    // Collection: promoCodes/{codeId}
+    // Access: Admins read/write/delete (validated); non-admins denied.
+    //
+    // Collection: supportTickets/{ticketId}
+    // Access: Owner reads and creates ('OPEN' status enforced); Admins read/update/delete.
+    //
+    // Collection: auditLogs/{logId}
+    // Access: Admins read all and create immutable audit logs; update and delete strictly forbidden.
+    //
+    // Collection: paymentActions/{actionId} & withdrawalActions/{actionId}
+    // Access: Admins read only; client writes strictly forbidden.
+    //
+    // Collection: announcements/{annId}
+    // Access: Authenticated users read; Admins write. (Note: active global broadcasts are stored on settings/platform, and personal announcements live in notifications with type == 'ADMIN_ANNOUNCEMENT').
+    //
+    // Collection: userAnnouncements/{annId}
+    // Access: Recipient owner, Admins, and Reviewers read; recipient owner may toggle boolean `read` field; client create/delete strictly forbidden.
+    //
+    // Internal Unique Mapping Collections:
+    //   - phoneMappings/{id}
+    //   - emailMappings/{id}
+    // Access: Deny all client access (Admin SDK only).
+    //
+    // Collection: matchmakingCleanups/{matchId}
+    // Access: Admins read only; client writes strictly forbidden.
+    //
+    // Collection: referrals/{referredUserId}, referralWallets/{userId},
+    //             referralTransactions/{txId}, referralWithdrawals/{withdrawalId}
+    // Access: Owner/Referrer/Referred user, Admins, and Staff read; client writes strictly forbidden (Admin SDK / APIs only).
+    //
+    // Collection: referralCodes/{code}
+    // Access: Owner, Admins, and Staff read; client writes strictly forbidden (pre-registration validation uses /api/referrals/validate).
+    //
+    // Collection: matchEvidence/{evidenceId}
+    // Access: Match participants (playerA/playerB or uploader), Admins, and Reviewers read; client writes strictly forbidden.
+    //
+    // Collection: evidenceHashes/{hashId}
+    // Access: Admins and Reviewers read only; client writes strictly forbidden.
+    //
+    // Collection: settlements/{settlementId}
+    // Access: Winning player (winnerId == request.auth.uid), Admins, and Reviewers read; client writes strictly forbidden.
+    //
+    // Collection: notifications/{notificationId}
+    // Access: Recipient owner (userId == request.auth.uid), Admins, and Reviewers read; create and delete strictly forbidden; recipient owner (or Admin) may only toggle the boolean `read` field.
+    //
+    // Collection: matchReports/{reportId}
+    // Access: Admins and Reviewers read all; participants (reporterId/reportedUserId) read verified Classic/1-Kill reports; client writes strictly forbidden.
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is from an authenticated user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the resource based on UID
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Safely check if the authenticated user has a user document in Firestore
+    function hasUserDoc() {
+      return isAuthenticated() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    // Retrieve current user's document data (cached by Firestore per request)
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // Ensure the requesting user is not banned
+    function isNotBanned() {
+      return getUserData().get('status', 'ACTIVE') != 'BANNED';
+    }
+
+    // Safely retrieve the user's role from Firestore with a default of 'USER'
+    function getUserRole() {
+      return getUserData().get('role', 'USER');
+    }
+
+    // Super Admin verification
+    function isSuperAdmin() {
+      return hasUserDoc() && isNotBanned() && getUserRole() == 'SUPER_ADMIN';
+    }
+
+    // Admin role verification: strictly guards against unauthenticated or banned evaluation
     function isAdmin() {
-      let userDoc = get(/databases/$(database)/documents/users/$(request.auth.uid));
-      return request.auth != null && userDoc != null && userDoc.data.get('role', 'USER') in ['ADMIN', 'SUPER_ADMIN'];
+      return hasUserDoc() && isNotBanned() && getUserRole() in ['ADMIN', 'SUPER_ADMIN'];
     }
-    
+
+    // Staff role verification: includes management, finance, moderators, and reviewers
+    function isStaff() {
+      return hasUserDoc() && isNotBanned() && getUserRole() in ['ADMIN', 'SUPER_ADMIN', 'FINANCE_ADMIN', 'MODERATOR', 'REVIEWER'];
+    }
+
+    // Reviewer role verification: includes dispute reviewers, moderators, and admins
     function isReviewer() {
-      let userDoc = get(/databases/$(database)/documents/users/$(request.auth.uid));
-      return request.auth != null && userDoc != null && userDoc.data.get('role', 'USER') in ['ADMIN', 'SUPER_ADMIN', 'REVIEWER'];
+      return hasUserDoc() && isNotBanned() && getUserRole() in ['ADMIN', 'SUPER_ADMIN', 'REVIEWER', 'MODERATOR'];
     }
 
+    // Admin or Reviewer role verification for match verification & 1 Kill dispute review
+    function isAdminOrReviewer() {
+      return isAdmin() || isReviewer();
+    }
+
+    // Validate required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only the allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that protected fields were neither added, removed, nor modified on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate optional string field (must be string and within [minLen, maxLen] bounds if present)
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+        (request.resource.data[field] is string &&
+         request.resource.data[field].size() >= minLen &&
+         request.resource.data[field].size() <= maxLen);
+    }
+
+    // Validate canonical gameMode values for strict separation between Ludo Classic and 1 Kill Ludo
+    function isValidGameMode(mode) {
+      return mode is string && mode in ['CLASSIC', 'ONE_KILL'];
+    }
+
+    // Verify a document carries verified, non-ambiguous gameMode metadata
+    function hasVerifiedGameMode(data) {
+      return data is map &&
+        'gameMode' in data &&
+        isValidGameMode(data.gameMode) &&
+        data.get('gameModeNeedsAdminReview', false) == false;
+    }
+
+    // ===============================================================
+    // Domain Validators (Validator Function Pattern)
+    // ===============================================================
+
+    // Validates admin-only updates to user role/status without touching financial/identity fields
+    function isValidAdminUserUpdate(userId) {
+      let protectedFields = [
+        'uid', 'balance', 'lockedBalance', 'totalPenalties', 'lastPenaltyAt',
+        'phoneVerified', 'referralCode', 'referredBy', 'referralCount',
+        'createdAt', 'email', 'phoneNumber', 'displayName', 'photoURL'
+      ];
+      let validRoles = ['USER', 'ADMIN', 'SUPER_ADMIN', 'FINANCE_ADMIN', 'MODERATOR', 'REVIEWER'];
+      let validStatuses = ['ACTIVE', 'BANNED'];
+      return areImmutableFieldsUnchanged(protectedFields) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'status', 'updatedAt']) &&
+        request.resource.data.role is string &&
+        request.resource.data.role in validRoles &&
+        // Validate status when modified (allows role-only updates even if legacy status field is absent/null)
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['status']) || (request.resource.data.status is string && request.resource.data.status in validStatuses)) &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['updatedAt']) || request.resource.data.updatedAt is number || request.resource.data.updatedAt is timestamp) &&
+        // Prevent non-SUPER_ADMIN from modifying a SUPER_ADMIN or escalating anyone to SUPER_ADMIN
+        (isSuperAdmin() || (resource.data.get('role', 'USER') != 'SUPER_ADMIN' && request.resource.data.role != 'SUPER_ADMIN')) &&
+        // Prevent admins from changing their own role via client SDK
+        (userId != request.auth.uid || request.resource.data.role == resource.data.role);
+    }
+
+    // Safely verify that the requesting user is active and has a positive, sufficient wallet balance
+    function hasSufficientWithdrawBalance(amount) {
+      let userData = getUserData();
+      return userData.get('status', 'ACTIVE') != 'BANNED' &&
+        'balance' in userData &&
+        userData.balance is number &&
+        userData.balance > 0 &&
+        userData.balance >= amount;
+    }
+
+    // Validates new withdrawal request submission (requires positive and sufficient user balance)
+    function isValidWithdrawRequestCreate() {
+      let allowedKeys = [
+        'userId', 'userName', 'userPhone', 'amount', 'method',
+        'paymentAddress', 'upiId', 'status', 'createdAt'
+      ];
+      return isAuthenticated() &&
+        hasUserDoc() &&
+        hasOnlyAllowedFields(allowedKeys) &&
+        hasRequiredFields(['userId', 'amount', 'method', 'paymentAddress', 'status', 'createdAt']) &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.status == 'PENDING' &&
+        request.resource.data.amount is number &&
+        request.resource.data.amount >= 500 &&
+        request.resource.data.amount <= 10000000 &&
+        request.resource.data.method is string &&
+        request.resource.data.method in ['UPI', 'PHONE', 'QR', 'BANK'] &&
+        hasSufficientWithdrawBalance(request.resource.data.amount) &&
+        (request.resource.data.createdAt is number || request.resource.data.createdAt is timestamp) &&
+        (!(request.resource.data.createdAt is number) || request.resource.data.createdAt > 0) &&
+        isValidOptionalString('userName', 1, 100) &&
+        isValidOptionalString('userPhone', 1, 25) &&
+        isValidOptionalString('paymentAddress', 1, 500) &&
+        isValidOptionalString('upiId', 1, 500);
+    }
+
+    // Validates promo code create/update by admin
+    function isValidPromoCode() {
+      let allowedKeys = ['code', 'rewardAmount', 'usageLimit', 'usedCount', 'active', 'createdAt'];
+      return hasOnlyAllowedFields(allowedKeys) &&
+        hasRequiredFields(['code', 'rewardAmount', 'usageLimit', 'usedCount', 'active', 'createdAt']) &&
+        request.resource.data.code is string &&
+        request.resource.data.code.size() >= 2 &&
+        request.resource.data.code.size() <= 32 &&
+        request.resource.data.rewardAmount is number &&
+        request.resource.data.rewardAmount > 0 &&
+        request.resource.data.rewardAmount <= 100000 &&
+        request.resource.data.usageLimit is number &&
+        request.resource.data.usageLimit >= 1 &&
+        request.resource.data.usageLimit <= 1000000 &&
+        request.resource.data.usedCount is number &&
+        request.resource.data.usedCount >= 0 &&
+        request.resource.data.usedCount <= 1000000 &&
+        request.resource.data.active is bool &&
+        (request.resource.data.createdAt is number || request.resource.data.createdAt is timestamp);
+    }
+
+    // Validates support ticket creation by user (enforces status == 'OPEN' if provided)
+    function isValidSupportTicketCreate() {
+      let allowedKeys = [
+        'userId', 'userName', 'displayName', 'userPhone', 'phone',
+        'subject', 'message', 'description', 'status', 'createdAt'
+      ];
+      return isAuthenticated() &&
+        hasUserDoc() &&
+        isNotBanned() &&
+        hasOnlyAllowedFields(allowedKeys) &&
+        hasRequiredFields(['userId']) &&
+        request.resource.data.userId == request.auth.uid &&
+        (!('status' in request.resource.data) || request.resource.data.status == 'OPEN') &&
+        (!('createdAt' in request.resource.data) || request.resource.data.createdAt is number || request.resource.data.createdAt is timestamp) &&
+        isValidOptionalString('userName', 1, 100) &&
+        isValidOptionalString('displayName', 1, 100) &&
+        isValidOptionalString('userPhone', 1, 25) &&
+        isValidOptionalString('phone', 1, 25) &&
+        isValidOptionalString('subject', 1, 200) &&
+        isValidOptionalString('message', 1, 3000) &&
+        isValidOptionalString('description', 1, 3000);
+    }
+
+    // Validates support ticket update by admin
+    function isValidAdminSupportTicketUpdate() {
+      let mutableKeys = ['status', 'adminReply', 'repliedAt', 'repliedBy', 'updatedAt'];
+      return areImmutableFieldsUnchanged(['userId', 'createdAt']) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(mutableKeys) &&
+        (!('status' in request.resource.data) || (request.resource.data.status is string && request.resource.data.status in ['OPEN', 'REPLIED', 'RESOLVED', 'CLOSED'])) &&
+        isValidOptionalString('adminReply', 1, 3000) &&
+        isValidOptionalString('repliedBy', 1, 150) &&
+        (!('repliedAt' in request.resource.data) || request.resource.data.repliedAt is number) &&
+        (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is number);
+    }
+
+    // Validates append-only admin audit log creation from client CMS
+    function isValidClientAuditLogCreate() {
+      let allowedKeys = ['action', 'target', 'adminName', 'adminUserId', 'details', 'timestamp'];
+      return hasOnlyAllowedFields(allowedKeys) &&
+        hasRequiredFields(['action', 'target', 'adminUserId', 'timestamp']) &&
+        request.resource.data.adminUserId == request.auth.uid &&
+        request.resource.data.action is string &&
+        request.resource.data.action.size() >= 1 &&
+        request.resource.data.action.size() <= 100 &&
+        request.resource.data.target is string &&
+        request.resource.data.target.size() >= 1 &&
+        request.resource.data.target.size() <= 150 &&
+        isValidOptionalString('adminName', 1, 150) &&
+        isValidOptionalString('details', 1, 1000) &&
+        request.resource.data.timestamp is number &&
+        request.resource.data.timestamp > 0;
+    }
+
+    // Validates optional string on settings docs (allows absent, null, or bounded string)
+    function isValidSettingsString(field, maxLen) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] == null ||
+        (request.resource.data[field] is string &&
+         request.resource.data[field].size() <= maxLen);
+    }
+
+    // Validates admin settings updates while keeping sensitive paymentConfig strictly server-managed
+    function isValidSettingsDoc(settingId) {
+      return settingId in ['platform', 'landing_page', 'referrals', 'cms'] &&
+        request.resource.data.keys().size() <= 60 &&
+        (!('maintenanceMode' in request.resource.data) || request.resource.data.maintenanceMode is bool) &&
+        (!('announcements' in request.resource.data) || (request.resource.data.announcements is list && request.resource.data.announcements.size() <= 100)) &&
+        (!('matchPricing' in request.resource.data) || (request.resource.data.matchPricing is list && request.resource.data.matchPricing.size() <= 50)) &&
+        (!('winnersTicker' in request.resource.data) || (request.resource.data.winnersTicker is list && request.resource.data.winnersTicker.size() <= 50)) &&
+        isValidSettingsString('heroHeadline', 1000) &&
+        isValidSettingsString('heroSubhead', 1000) &&
+        isValidSettingsString('activePlayers', 200) &&
+        isValidSettingsString('activePlayersText', 200) &&
+        isValidSettingsString('platformName', 100) &&
+        isValidSettingsString('logoUrl', 1000) &&
+        isValidSettingsString('supportEmail', 150) &&
+        isValidSettingsString('supportTelegramUrl', 500) &&
+        isValidSettingsString('telegramUrl', 500) &&
+        isValidSettingsString('discordUrl', 500) &&
+        isValidSettingsString('terms', 50000) &&
+        isValidSettingsString('privacy', 50000) &&
+        isValidSettingsString('responsibleGaming', 50000) &&
+        isValidSettingsString('updatedBy', 150) &&
+        (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is number || request.resource.data.updatedAt is timestamp);
+    }
+
+    // Validates announcement creation/update by admin
+    function isValidAnnouncement() {
+      let allowedKeys = ['title', 'message', 'text', 'active', 'date', 'createdAt', 'updatedAt', 'createdBy'];
+      return hasOnlyAllowedFields(allowedKeys) &&
+        isValidOptionalString('title', 1, 200) &&
+        isValidOptionalString('message', 1, 2000) &&
+        isValidOptionalString('text', 1, 2000) &&
+        isValidOptionalString('date', 1, 100) &&
+        isValidOptionalString('createdBy', 1, 150) &&
+        (!('active' in request.resource.data) || request.resource.data.active is bool) &&
+        (!('createdAt' in request.resource.data) || request.resource.data.createdAt is number || request.resource.data.createdAt is timestamp) &&
+        (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is number || request.resource.data.updatedAt is timestamp);
+    }
+
+    // Validates notification/announcement read-state toggle by recipient without altering any other field
+    function isValidNotificationReadUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) &&
+        request.resource.data.read is bool;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Users collection
     match /users/{userId} {
-      allow read: if isAdmin() || (request.auth != null && request.auth.uid == userId);
-      
-      allow create: if request.auth != null
-        && request.auth.uid == userId
-        && request.resource.data.uid == userId
-        && request.resource.data.role == 'USER'
-        && request.resource.data.balance == 0
-        && request.resource.data.lockedBalance == 0;
-        
-      allow update: if isAdmin() || (
-        request.auth != null 
-        && request.auth.uid == userId 
-        && request.resource.data.balance == resource.data.balance 
-        && request.resource.data.lockedBalance == resource.data.lockedBalance
-        && request.resource.data.role == resource.data.role
-      );
-      
-      allow delete: if isAdmin();
+      allow read: if isOwner(userId) || isAdmin() || isStaff();
+      allow create: if false;
+      allow update: if isAdmin() && isValidAdminUserUpdate(userId);
+      allow delete: if false;
+
+      // Per-user race-safe matchmaking lock subcollection (doc ID: 'current').
+      // Users may read their own lock status; client writes are strictly forbidden.
+      match /matchmaking/{lockId} {
+        allow read: if isOwner(userId) || isAdmin() || isStaff();
+        allow write: if false;
+      }
     }
 
-    match /paymentRequests/{paymentId} {
-      allow read: if isAdmin() || (request.auth != null && resource.data.userId == request.auth.uid);
-      allow write: if isAdmin();
+    // 2. Matches collection
+    match /matches/{matchId} {
+      allow get: if isAdminOrReviewer() || (
+        isAuthenticated() &&
+        resource != null && (
+          resource.data.playerA == request.auth.uid ||
+          resource.data.playerB == request.auth.uid
+        )
+      );
+      allow list: if isAdminOrReviewer() || (
+        isAuthenticated() && (
+          resource.data.playerA == request.auth.uid ||
+          resource.data.playerB == request.auth.uid
+        )
+      );
+      allow create, update, delete: if false;
     }
-    
-    match /withdrawRequests/{requestId} {
-      allow read: if isAdmin() || (request.auth != null && resource.data.userId == request.auth.uid);
-      allow create: if request.auth != null 
-        && request.auth.uid == request.resource.data.userId
-        && request.resource.data.status == 'PENDING'
-        && request.resource.data.amount > 0;
-      allow update: if isAdmin();
-      allow delete: if isAdmin() || (request.auth != null && resource.data.userId == request.auth.uid);
+
+    // 3. Public Games collection (Lobby)
+    // Authenticated users can read open/waiting lobby listings or their own created/joined listings;
+    // Admins/Reviewers can read all listings. Client writes strictly forbidden.
+    match /publicGames/{gameId} {
+      allow get: if isAdminOrReviewer() || (
+        isAuthenticated() &&
+        resource != null && (
+          resource.data.status in ['OPEN', 'WAITING'] ||
+          resource.data.creatorId == request.auth.uid ||
+          resource.data.joinedBy == request.auth.uid
+        )
+      );
+      allow list: if isAdminOrReviewer() || (
+        isAuthenticated() && (
+          resource.data.status in ['OPEN', 'WAITING'] ||
+          resource.data.creatorId == request.auth.uid ||
+          resource.data.joinedBy == request.auth.uid
+        )
+      );
+      allow create, update, delete: if false;
+    }
+
+    // 4. Payment Requests and Payments collections
+    match /paymentRequests/{paymentId} {
+      allow get: if isAdmin() || (
+        isAuthenticated() &&
+        resource != null &&
+        resource.data.userId == request.auth.uid
+      );
+      allow list: if isAdmin() || (
+        isAuthenticated() &&
+        resource.data.userId == request.auth.uid
+      );
+      allow create, update, delete: if false;
     }
 
     match /payments/{paymentId} {
-      allow read: if isAdmin() || (request.auth != null && resource.data.userId == request.auth.uid);
-      allow write: if isAdmin();
+      allow get: if isAdmin() || (
+        isAuthenticated() &&
+        resource != null &&
+        resource.data.userId == request.auth.uid
+      );
+      allow list: if isAdmin() || (
+        isAuthenticated() &&
+        resource.data.userId == request.auth.uid
+      );
+      allow create, update, delete: if false;
     }
 
+    // 5. Withdrawal Requests collection
+    match /withdrawRequests/{requestId} {
+      allow get: if isAdmin() || (
+        isAuthenticated() &&
+        resource != null &&
+        resource.data.userId == request.auth.uid
+      );
+      allow list: if isAdmin() || (
+        isAuthenticated() &&
+        resource.data.userId == request.auth.uid
+      );
+      allow create: if isValidWithdrawRequestCreate();
+      allow update, delete: if false;
+    }
+
+    // 6. Coin Ledger Transactions collection
     match /coinTransactions/{txId} {
-      allow read: if isAdmin() || (request.auth != null && resource.data.userId == request.auth.uid);
-      allow write: if isAdmin();
+      allow get: if isAdmin() || (
+        isAuthenticated() &&
+        resource != null &&
+        resource.data.userId == request.auth.uid
+      );
+      allow list: if isAdmin() || (
+        isAuthenticated() &&
+        resource.data.userId == request.auth.uid
+      );
+      allow create, update, delete: if false;
     }
 
-    match /matches/{matchId} {
-      allow read: if request.auth != null;
-      allow write: if isAdmin() || isReviewer();
-    }
-
-    // -----------------------------------------
-    // JUST ADD THIS BLOCK FOR PUBLIC GAMES:
-    // -----------------------------------------
-    match /publicGames/{gameId} {
-      allow read: if request.auth != null;
-      allow write: if isAdmin();
-    }
-    // -----------------------------------------
-    
-    match /announcements/{annId} {
-      allow read: if request.auth != null;
-      allow write: if isAdmin();
-    }
-    
+    // 7. System Settings collection
+    // Public/client reads allowed ONLY for non-sensitive UI/platform docs;
+    // 'paymentConfig' (admin UPI ID, QR templates, history) is strictly restricted to Admins.
     match /settings/{settingId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow read: if (settingId in ['platform', 'landing_page', 'referrals', 'cms']) || isAdmin();
+      allow create, update: if isAdmin() && isValidSettingsDoc(settingId);
+      allow delete: if false;
+    }
+
+    // 8. Promo Codes collection
+    match /promoCodes/{codeId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidPromoCode();
+      allow delete: if isAdmin();
+    }
+
+    // 9. Support Tickets collection
+    match /supportTickets/{ticketId} {
+      allow get: if isAdmin() || (isAuthenticated() && resource != null && resource.data.userId == request.auth.uid);
+      allow list: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
+      allow create: if isValidSupportTicketCreate();
+      allow update: if isAdmin() && isValidAdminSupportTicketUpdate();
+      allow delete: if isAdmin();
+    }
+
+    // 10. Audit Logs, Payment Actions, and Withdrawal Actions collections
+    match /auditLogs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidClientAuditLogCreate();
+      allow update, delete: if false;
+    }
+
+    match /paymentActions/{actionId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /withdrawalActions/{actionId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // 11. Announcements and User Announcements collections
+    match /announcements/{annId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidAnnouncement();
+      allow delete: if isAdmin();
+    }
+
+    match /userAnnouncements/{annId} {
+      allow get: if isAdminOrReviewer() || (
+        isAuthenticated() && resource != null && resource.data.userId == request.auth.uid
+      );
+      allow list: if isAdminOrReviewer() || (
+        isAuthenticated() && resource.data.userId == request.auth.uid
+      );
+      allow create, delete: if false;
+      allow update: if (isAdmin() || (
+        isAuthenticated() &&
+        resource != null &&
+        resource.data.userId == request.auth.uid
+      )) && isValidNotificationReadUpdate();
+    }
+
+    // 12. Internal Server-Only Collections (Admin SDK only)
+    match /phoneMappings/{id} {
+      allow read, write: if false;
+    }
+
+    match /emailMappings/{id} {
+      allow read, write: if false;
+    }
+
+    match /activePaymentAmounts/{id} {
+      allow read, write: if false;
+    }
+
+    match /depositDrafts/{orderId} {
+      allow read, write: if false;
+    }
+
+    match /usedPaymentUtrs/{utr} {
+      allow read, write: if false;
+    }
+
+    match /publicGameSecrets/{gameId} {
+      allow read, write: if false;
+    }
+
+    match /matchmakingCleanups/{matchId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // 13. Referral System Collections
+    match /referrals/{referredUserId} {
+      allow get: if isAdmin() || isStaff() || (
+        isAuthenticated() && (
+          request.auth.uid == referredUserId ||
+          (resource != null && (
+            resource.data.referredUserId == request.auth.uid ||
+            resource.data.referrerId == request.auth.uid
+          ))
+        )
+      );
+      allow list: if isAdmin() || isStaff() || (
+        isAuthenticated() && (
+          resource.data.referredUserId == request.auth.uid ||
+          resource.data.referrerId == request.auth.uid
+        )
+      );
+      allow create, update, delete: if false;
+    }
+
+    match /referralWallets/{userId} {
+      allow read: if isOwner(userId) || isAdmin() || isStaff();
+      allow create, update, delete: if false;
+    }
+
+    match /referralTransactions/{txId} {
+      allow get: if isAdmin() || isStaff() || (
+        isAuthenticated() &&
+        resource != null && (
+          resource.data.referrerUserId == request.auth.uid ||
+          resource.data.referredUserId == request.auth.uid
+        )
+      );
+      allow list: if isAdmin() || isStaff() || (
+        isAuthenticated() && (
+          resource.data.referrerUserId == request.auth.uid ||
+          resource.data.referredUserId == request.auth.uid
+        )
+      );
+      allow create, update, delete: if false;
+    }
+
+    match /referralWithdrawals/{withdrawalId} {
+      allow get: if isAdmin() || isStaff() || (
+        isAuthenticated() && resource != null && resource.data.userId == request.auth.uid
+      );
+      allow list: if isAdmin() || isStaff() || (
+        isAuthenticated() && resource.data.userId == request.auth.uid
+      );
+      allow create, update, delete: if false;
+    }
+
+    match /referralCodes/{code} {
+      allow get: if isAdmin() || isStaff() || (
+        isAuthenticated() && resource != null && resource.data.uid == request.auth.uid
+      );
+      allow list: if isAdmin() || isStaff() || (
+        isAuthenticated() && resource.data.uid == request.auth.uid
+      );
+      allow create, update, delete: if false;
+    }
+
+    // 14. Match Evidence collection
+    match /matchEvidence/{evidenceId} {
+      allow get: if isAdminOrReviewer() || (
+        isAuthenticated() &&
+        resource != null && (
+          resource.data.userId == request.auth.uid ||
+          ('matchId' in resource.data &&
+           resource.data.matchId is string &&
+           exists(/databases/$(database)/documents/matches/$(resource.data.matchId)) && (
+             get(/databases/$(database)/documents/matches/$(resource.data.matchId)).data.playerA == request.auth.uid ||
+             get(/databases/$(database)/documents/matches/$(resource.data.matchId)).data.playerB == request.auth.uid
+           ))
+        )
+      );
+      allow list: if isAdminOrReviewer() || (
+        isAuthenticated() && (
+          resource.data.userId == request.auth.uid ||
+          ('matchId' in resource.data &&
+           resource.data.matchId is string &&
+           exists(/databases/$(database)/documents/matches/$(resource.data.matchId)) && (
+             get(/databases/$(database)/documents/matches/$(resource.data.matchId)).data.playerA == request.auth.uid ||
+             get(/databases/$(database)/documents/matches/$(resource.data.matchId)).data.playerB == request.auth.uid
+           ))
+        )
+      );
+      allow create, update, delete: if false;
+    }
+
+    // 15. Evidence Hashes collection
+    match /evidenceHashes/{hashId} {
+      allow read: if isAdminOrReviewer();
+      allow write: if false;
+    }
+
+    // 16. Settlements collection
+    match /settlements/{settlementId} {
+      allow get: if isAdminOrReviewer() || (
+        isAuthenticated() &&
+        resource != null &&
+        resource.data.winnerId == request.auth.uid
+      );
+      allow list: if isAdminOrReviewer() || (
+        isAuthenticated() &&
+        resource.data.winnerId == request.auth.uid
+      );
+      allow create, update, delete: if false;
+    }
+
+    // 17. Notifications collection (includes ADMIN_ANNOUNCEMENT personal announcements)
+    match /notifications/{notificationId} {
+      allow get: if isAdminOrReviewer() || (
+        isAuthenticated() && resource != null && resource.data.userId == request.auth.uid
+      );
+      allow list: if isAdminOrReviewer() || (
+        isAuthenticated() && resource.data.userId == request.auth.uid
+      );
+      allow create, delete: if false;
+      allow update: if (isAdmin() || (
+        isAuthenticated() &&
+        resource != null &&
+        resource.data.userId == request.auth.uid
+      )) && isValidNotificationReadUpdate();
+    }
+
+    // 18. Match Reports collection (Classic & 1 Kill Ludo Wrong-Mode Reports)
+    match /matchReports/{reportId} {
+      allow get: if isAdminOrReviewer() || (
+        isAuthenticated() &&
+        resource != null &&
+        hasVerifiedGameMode(resource.data) &&
+        resource.data.gameMode in ['CLASSIC', 'ONE_KILL'] && (
+          resource.data.reporterId == request.auth.uid ||
+          resource.data.reportedUserId == request.auth.uid
+        )
+      );
+      allow list: if isAdminOrReviewer() || (
+        isAuthenticated() &&
+        resource.data.gameMode in ['CLASSIC', 'ONE_KILL'] && (
+          resource.data.reporterId == request.auth.uid ||
+          resource.data.reportedUserId == request.auth.uid
+        )
+      );
+      allow create, update, delete: if false;
+    }
+
+    // 19. Default Deny Fallback
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

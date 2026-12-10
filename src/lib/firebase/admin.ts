@@ -19,14 +19,14 @@ function initAdmin(): boolean {
       admin.initializeApp({ projectId: 'demo-ludox' });
       return true;
     } catch (e) {
-      console.error('[LUDOX] Firebase Admin emulator initialization error', e);
+      console.error('[KGF Ludo] Firebase Admin emulator initialization error', e);
       return false;
     }
   }
 
   if (!projectId || !clientEmail || !privateKey) {
     console.error(
-      '[LUDOX] Firebase Admin not initialized. Set NEXT_PUBLIC_FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY in .env.local.'
+      '[KGF Ludo] Firebase Admin not initialized. Set NEXT_PUBLIC_FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY in .env.local.'
     );
     return false;
   }
@@ -43,12 +43,23 @@ function initAdmin(): boolean {
     });
     return true;
   } catch (error) {
-    console.error('[LUDOX] Firebase Admin initialization error', error);
+    console.error('[KGF Ludo] Firebase Admin initialization error', error);
     return false;
   }
 }
 
 export const adminReady = initAdmin();
+
+const g = globalThis as typeof globalThis & { __kgfFirestoreConfigured?: boolean };
+if (adminReady && !g.__kgfFirestoreConfigured) {
+  try {
+    admin.firestore().settings({ ignoreUndefinedProperties: true });
+    g.__kgfFirestoreConfigured = true;
+  } catch {
+    // Firestore instance was already initialized in this process
+    g.__kgfFirestoreConfigured = true;
+  }
+}
 
 const CONFIG_MESSAGE =
   'Firebase Admin is not configured on the server. Set FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY in .env.local and restart the server.';

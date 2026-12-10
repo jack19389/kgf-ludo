@@ -2,6 +2,9 @@
 
 # dependencies
 /node_modules
+node_modules/
+/functions/node_modules
+/functions/lib
 /.pnp
 .pnp.js
 
@@ -28,6 +31,7 @@ yarn-error.log*
 # local env files
 .env*.local
 .env
+/functions/.env*
 .env.development.local
 .env.test.local
 .env.production.local

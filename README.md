@@ -9,7 +9,7 @@ A complete production-style Ludo gaming platform built with Next.js and Firebase
 - **Database**: Firebase Firestore
 - **Authentication**: Firebase Auth (Phone OTP)
 - **Payments**: PhonePe PG integration with Mock Mode support
-- **Ludo Integration**: Abstracted LudoProvider with Mock Mode support
+- **Match Room Workflow**: Player-managed Ludo King private room codes submitted by match creators
 
 ## Security Overview
 
@@ -29,7 +29,7 @@ Copy the `.env.example` file to `.env.local`:
 cp .env.example .env.local
 ```
 
-Fill in your actual Firebase, PhonePe, and Ludo provider credentials. 
+Fill in your actual Firebase and PhonePe credentials. 
 
 ### 3. Firebase Setup
 1. Create a Firebase project.
@@ -49,9 +49,8 @@ npm run dev
 
 ## Mock Modes (Local Development)
 
-To facilitate rapid development without requiring actual payment or match API keys:
+To facilitate rapid development without requiring actual payment API keys:
 - Set `PAYMENT_MODE=mock` in `.env.local` to bypass PhonePe and simulate payment processing.
-- Set `LUDO_PROVIDER=mock` in `.env.local` to automatically generate mock room codes and game results.
 
 ## Deployment
 

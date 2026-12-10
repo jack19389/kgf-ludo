@@ -7,6 +7,7 @@ import { doc, setDoc, onSnapshot } from "firebase/firestore";
 
 interface UserProfile {
   uid: string;
+  email?: string | null;
   phoneNumber: string | null;
   displayName: string | null;
   photoURL?: string;
@@ -82,23 +83,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             setProfile({ ...userSnap.data(), uid: firebaseUser.uid } as UserProfile);
             setLoading(false);
           } else {
-            // Create basic profile on first login
-            const newProfile: UserProfile = {
-              uid: firebaseUser.uid,
-              phoneNumber: firebaseUser.phoneNumber,
-              displayName: "Player " + Math.floor(1000 + Math.random() * 9000),
-              balance: 0,
-              lockedBalance: 0,
-              role: 'USER',
-              createdAt: Date.now(),
-            };
+            // User does not exist or was deleted from database: sign out and DO NOT recreate
+            setProfile(null);
+            setLoading(false);
             try {
-              await setDoc(userRef, newProfile);
-              setProfile(newProfile);
+              await auth.signOut();
             } catch (err) {
-              console.error("Failed to initialize user profile document:", err);
-            } finally {
-              setLoading(false);
+              console.error("Sign out error for deleted user:", err);
             }
           }
         }, (error) => {

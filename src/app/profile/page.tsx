@@ -1,26 +1,20 @@
 "use client";
 
 import { useAuth } from "@/providers/AuthProvider";
-import { User as UserIcon, Calendar, Phone, Camera, Edit2, X, Check, Shield, Copy } from "lucide-react";
-import { CldUploadWidget } from "next-cloudinary";
+import { useSettings } from "@/providers/SettingsProvider";
+import { User as UserIcon, Calendar, Phone, Mail, Camera, Shield, Copy, Send, ExternalLink, HelpCircle, ScrollText, ChevronRight } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 import toast from "react-hot-toast";
 import { useState } from "react";
+import ProfilePhotoPickerModal from "@/components/ProfilePhotoPickerModal";
 
 export default function ProfilePage() {
   const { profile, user } = useAuth();
+  const { telegramSupportUrl, telegramHandle } = useSettings();
   const isAdmin = profile?.role === 'ADMIN' || profile?.role === 'SUPER_ADMIN';
   
-  const [isEditing, setIsEditing] = useState(false);
-  const [editName, setEditName] = useState("");
-  const [editPhone, setEditPhone] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  const startEditing = () => {
-    setEditName(profile?.displayName || "");
-    setEditPhone(profile?.phoneNumber || "");
-    setIsEditing(true);
-  };
+  const [photoPickerOpen, setPhotoPickerOpen] = useState(false);
 
   const handleUpdate = async (updates: any) => {
     try {
@@ -44,103 +38,101 @@ export default function ProfilePage() {
     }
   };
 
-  const saveEdits = async () => {
-    setSaving(true);
-    await handleUpdate({ displayName: editName, phoneNumber: editPhone });
-    setSaving(false);
-    setIsEditing(false);
-  };
-
-  const handleUploadSuccess = async (result: any) => {
-    if (!profile?.uid) return;
-    const photoURL = result.info.secure_url;
+  const handleConfirmProfilePhoto = async (dataUri: string) => {
+    if (!profile?.uid || !user) return;
     toast.loading("Saving photo...", { id: "photo-upload" });
-    await handleUpdate({ photoURL });
-    toast.dismiss("photo-upload");
+    try {
+      const token = await user.getIdToken();
+      const uploadRes = await fetch("/api/upload", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          image: dataUri,
+          purpose: "profile",
+        }),
+      });
+
+      const uploadData = await uploadRes.json();
+      if (!uploadRes.ok || !uploadData?.url) {
+        throw new Error(uploadData?.error || "Failed to upload photo");
+      }
+
+      await handleUpdate({ photoURL: uploadData.url });
+    } catch (e: any) {
+      toast.error(e.message || "Failed to save profile photo");
+    } finally {
+      toast.dismiss("photo-upload");
+    }
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
-      <div className="flex items-center gap-3 mb-6">
-        <UserIcon className="text-neon-purple" size={32} />
-        <h2 className="text-3xl font-bold">My Profile</h2>
+    <div className="max-w-5xl mx-auto space-y-6 sm:space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+      <div className="flex items-center gap-3 mb-4 sm:mb-6">
+        <UserIcon className="text-neon-purple shrink-0" size={28} />
+        <h2 className="text-2xl sm:text-3xl font-bold">My Profile</h2>
       </div>
 
-      <div className="glass-card p-8">
-        <div className="flex flex-col md:flex-row gap-8 items-center md:items-start">
-          <CldUploadWidget 
-            uploadPreset={process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET || "kgf_ludo_web"}
-            onSuccess={handleUploadSuccess}
-          >
-            {({ open }) => (
-              <div 
-                onClick={() => open()}
-                className="w-32 h-32 rounded-full bg-gradient-to-tr from-neon-purple to-neon-pink p-1 flex-shrink-0 relative group cursor-pointer"
-              >
-                <div className="w-full h-full bg-[#14141e] rounded-full flex items-center justify-center text-5xl font-bold overflow-hidden relative">
-                  {profile?.photoURL ? (
-                    <Image src={profile.photoURL} alt="Profile" fill className="object-cover" />
-                  ) : (
-                    profile?.displayName?.charAt(0) || "U"
-                  )}
-                  <div className="absolute inset-0 bg-black/60 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity rounded-full">
-                    <Camera size={32} className="text-white" />
-                  </div>
-                </div>
-              </div>
-            )}
-          </CldUploadWidget>
-          
-          <div className="flex-1 space-y-4 text-center md:text-left w-full">
-            <div className="flex justify-between items-start">
-              <div className="flex-1">
-                <p className="text-gray-400 text-sm">Display Name</p>
-                {isEditing ? (
-                  <input 
-                    value={editName}
-                    onChange={e => setEditName(e.target.value)}
-                    className="bg-[#0f0f13] border border-gray-800 text-white rounded px-3 py-1 mt-1 focus:border-neon-purple outline-none"
-                  />
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="glass-card p-5 sm:p-8 lg:col-span-8">
+        <div className="flex flex-col md:flex-row gap-6 sm:gap-8 items-center md:items-start">
+          <div className="flex flex-col items-center gap-3 flex-shrink-0">
+            <button
+              type="button"
+              onClick={() => setPhotoPickerOpen(true)}
+              aria-label="Update profile picture from gallery or camera"
+              className="w-24 h-24 sm:w-32 sm:h-32 rounded-full bg-gradient-to-tr from-neon-purple to-neon-pink p-1 relative group cursor-pointer"
+            >
+              <div className="w-full h-full bg-[#14141e] rounded-full flex items-center justify-center text-4xl sm:text-5xl font-bold overflow-hidden relative">
+                {profile?.photoURL ? (
+                  <Image src={profile.photoURL} alt="Profile" fill className="object-cover" />
                 ) : (
-                  <p className="text-2xl font-bold text-white">{profile?.displayName}</p>
+                  profile?.displayName?.charAt(0) || "U"
                 )}
-              </div>
-              
-              {!isEditing ? (
-                <button onClick={startEditing} className="text-gray-400 hover:text-white transition flex items-center gap-1 text-sm bg-gray-800/50 px-3 py-1.5 rounded-lg border border-gray-700">
-                  <Edit2 size={14}/> Edit Profile
-                </button>
-              ) : (
-                <div className="flex gap-2">
-                  <button disabled={saving} onClick={saveEdits} className="text-green-400 hover:text-white bg-green-500/20 hover:bg-green-500 transition flex items-center gap-1 text-sm px-3 py-1.5 rounded-lg border border-green-500/30">
-                    <Check size={14}/> {saving ? 'Saving...' : 'Save'}
-                  </button>
-                  <button onClick={() => setIsEditing(false)} className="text-red-400 hover:text-white bg-red-500/20 hover:bg-red-500 transition flex items-center gap-1 text-sm px-3 py-1.5 rounded-lg border border-red-500/30">
-                    <X size={14}/> Cancel
-                  </button>
+                <div className="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity rounded-full">
+                  <Camera size={28} className="text-white" />
                 </div>
-              )}
+              </div>
+              <span className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-neon-purple text-white border-2 border-[#14141e] flex items-center justify-center shadow-md">
+                <Camera size={14} />
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPhotoPickerOpen(true)}
+              className="text-xs font-semibold text-gray-300 hover:text-white bg-gray-800/70 hover:bg-gray-700/80 border border-gray-700 px-3 py-1.5 min-h-[36px] rounded-full transition-colors flex items-center gap-1.5"
+            >
+              <Camera size={13} /> Change Photo
+            </button>
+          </div>
+          
+          <div className="flex-1 space-y-4 text-left w-full">
+            <div className="flex flex-wrap justify-between items-start gap-3">
+              <div className="flex-1 min-w-0">
+                <p className="text-gray-400 text-xs sm:text-sm">Display Name</p>
+                <p className="text-xl sm:text-2xl font-bold text-white truncate">{profile?.displayName}</p>
+              </div>
             </div>
             
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="bg-gray-800/30 p-4 rounded-xl border border-gray-800">
-                <p className="text-gray-400 text-sm flex items-center gap-2 mb-1"><Phone size={14}/> Phone Number</p>
-                {isEditing ? (
-                  <input 
-                    value={editPhone}
-                    onChange={e => setEditPhone(e.target.value)}
-                    className="bg-[#0f0f13] border border-gray-800 text-white rounded px-3 py-1 mt-1 focus:border-neon-purple outline-none w-full"
-                    placeholder="+91..."
-                  />
-                ) : (
-                  <p className="font-semibold">{profile?.phoneNumber || "Hidden"}</p>
-                )}
+                <p className="text-gray-400 text-xs sm:text-sm flex items-center gap-2 mb-1"><Phone size={14}/> Phone Number</p>
+                <p className="font-semibold text-sm sm:text-base">{profile?.phoneNumber || "Hidden"}</p>
               </div>
               
               <div className="bg-gray-800/30 p-4 rounded-xl border border-gray-800">
                 <p className="text-gray-400 text-sm flex items-center gap-2 mb-1"><Calendar size={14}/> Member Since</p>
                 <p className="font-semibold">
                   {profile?.createdAt ? new Date(profile.createdAt).toLocaleDateString() : "N/A"}
+                </p>
+              </div>
+
+              <div className="bg-gray-800/30 p-4 rounded-xl border border-gray-800 md:col-span-2">
+                <p className="text-gray-400 text-xs sm:text-sm flex items-center gap-2 mb-1"><Mail size={14}/> Login Email</p>
+                <p className="font-semibold text-sm sm:text-base break-all text-white">
+                  {profile?.email || user?.email || "Not linked"}
                 </p>
               </div>
 
@@ -175,6 +167,56 @@ export default function ProfilePage() {
           </div>
         </div>
       </div>
+
+      {/* Contact Admin Support (Telegram) */}
+      <div className="glass-card p-5 sm:p-6 border border-[#229ED9]/40 bg-[#0f1823]/80 shadow-[0_0_20px_rgba(34,158,217,0.12)] lg:col-span-4">
+        <div className="flex flex-col sm:flex-row lg:flex-col sm:items-center lg:items-stretch justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div className="w-11 h-11 rounded-xl bg-[#229ED9]/15 border border-[#229ED9]/40 flex items-center justify-center text-[#38bdf8] shrink-0">
+              <Send size={20} />
+            </div>
+            <div>
+              <h3 className="text-base sm:text-lg font-bold text-white">Contact Support on Telegram</h3>
+              <p className="text-xs sm:text-sm text-gray-300 mt-0.5 leading-relaxed">
+                Need help with matches, deposits, or withdrawals? Chat directly with Admin on Telegram ({telegramHandle}).
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap sm:flex-nowrap lg:flex-col items-center lg:items-stretch gap-2.5 shrink-0">
+            <a
+              href={telegramSupportUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-1 sm:flex-initial lg:w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#229ED9] hover:bg-[#1d8ec4] text-white text-xs sm:text-sm font-bold shadow-[0_0_16px_rgba(34,158,217,0.3)] transition-colors whitespace-nowrap"
+            >
+              <Send size={15} /> Chat on Telegram <ExternalLink size={13} />
+            </a>
+            <Link
+              href="/support"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 min-h-[44px] lg:w-full rounded-xl bg-gray-800/70 hover:bg-gray-700/80 border border-gray-700 text-gray-200 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+            >
+              <HelpCircle size={14} /> Support Desk
+            </Link>
+            <Link
+              href="/rules"
+              className="inline-flex items-center justify-between gap-2 px-3.5 py-2.5 min-h-[44px] lg:w-full rounded-xl bg-neon-purple/15 hover:bg-neon-purple/25 border border-neon-purple/40 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <ScrollText size={14} className="text-neon-cyan" /> 📜 Rules &amp; Guidelines
+              </span>
+              <ChevronRight size={14} className="text-gray-400" />
+            </Link>
+          </div>
+        </div>
+      </div>
+      </div>
+
+      <ProfilePhotoPickerModal
+        open={photoPickerOpen}
+        onClose={() => setPhotoPickerOpen(false)}
+        onConfirmPhoto={handleConfirmProfilePhoto}
+      />
     </div>
   );
 }

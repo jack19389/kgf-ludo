@@ -1,18 +1,25 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { CreditCard, CheckCircle, XCircle, Search, Clock, Image as ImageIcon, Undo2, Settings, Copy } from "lucide-react";
+import { CreditCard, CheckCircle, XCircle, Search, Clock, Image as ImageIcon, Undo2, Settings, Copy, X, ShieldCheck } from "lucide-react";
 import toast from "react-hot-toast";
 import { useAuth } from "@/providers/AuthProvider";
+import { sanitizeUrl } from "@/lib/utils/sanitize";
+import { QR_DEPOSIT_MAX_AMOUNT } from "@/lib/payments/depositRules";
 
 export default function AdminPaymentsPage() {
   const { user } = useAuth();
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<"ALL" | "PENDING" | "VERIFIED" | "REJECTED">("PENDING");
+  const [filter, setFilter] = useState<"ALL" | "PENDING" | "AWAITING_ADMIN" | "VERIFIED" | "REJECTED">("AWAITING_ADMIN");
   const [payments, setPayments] = useState<any[]>([]);
   const [usersMap, setUsersMap] = useState<Record<string, any>>({});
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [approveTarget, setApproveTarget] = useState<any | null>(null);
+  const [bankVerifiedChecked, setBankVerifiedChecked] = useState(false);
+  const [rejectTarget, setRejectTarget] = useState<any | null>(null);
+  const [rejectionReason, setRejectionReason] = useState("");
+  const [previewScreenshotUrl, setPreviewScreenshotUrl] = useState<string | null>(null);
 
   useEffect(() => {
     import("@/lib/firebase/config").then(({ db }) => {
@@ -52,27 +59,53 @@ export default function AdminPaymentsPage() {
     });
   }, []);
 
-  const handleAction = async (action: 'VERIFY' | 'REJECT' | 'UNDO', orderId: string) => {
-    if (action !== 'UNDO' && !window.confirm(`Are you sure you want to ${action} this payment?`)) return;
-    if (action === 'UNDO' && !window.confirm(`Are you sure you want to UNDO the last action on this payment?`)) return;
-
+  const submitAction = async (
+    action: 'VERIFY' | 'REJECT' | 'UNDO',
+    orderId: string,
+    extra: { rejectionReason?: string; verificationConfirmed?: boolean } = {}
+  ) => {
     setActionLoading(orderId);
     try {
       const token = await user?.getIdToken();
       const res = await fetch('/api/payments/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-        body: JSON.stringify({ orderId, action })
+        body: JSON.stringify({ orderId, action, ...extra })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `Failed to process ${action}`);
-      
-      toast.success(`Successfully processed ${action}`);
+
+      toast.success(
+        action === 'VERIFY'
+          ? 'Deposit verified and coins credited!'
+          : action === 'REJECT'
+            ? 'Deposit rejected and user notified.'
+            : 'Action undone successfully.'
+      );
+      setApproveTarget(null);
+      setBankVerifiedChecked(false);
+      setRejectTarget(null);
+      setRejectionReason("");
     } catch (error: any) {
       toast.error(error.message || `Failed to process ${action}`);
     } finally {
       setActionLoading(null);
     }
+  };
+
+  const handleAction = async (action: 'VERIFY' | 'REJECT' | 'UNDO', payment: any) => {
+    if (action === 'VERIFY') {
+      setBankVerifiedChecked(false);
+      setApproveTarget(payment);
+      return;
+    }
+    if (action === 'REJECT') {
+      setRejectionReason("");
+      setRejectTarget(payment);
+      return;
+    }
+    if (!window.confirm(`Are you sure you want to UNDO the last action on this payment?`)) return;
+    await submitAction('UNDO', payment.orderId);
   };
 
   const filteredPayments = payments.filter((p) => {
@@ -83,6 +116,7 @@ export default function AdminPaymentsPage() {
       p.orderId.toLowerCase().includes(search.toLowerCase()) ||
       currentName?.toLowerCase().includes(search.toLowerCase()) ||
       currentPhone?.toLowerCase().includes(search.toLowerCase()) ||
+      (p.upiId && p.upiId.toLowerCase().includes(search.toLowerCase())) ||
       (p.utr && p.utr.toLowerCase().includes(search.toLowerCase()));
       
     if (!matchesSearch) return false;
@@ -99,63 +133,68 @@ export default function AdminPaymentsPage() {
   };
 
   return (
-    <div className="p-8 animate-in fade-in duration-500">
-      <header className="mb-8 flex justify-between items-center">
+    <div className="p-4 sm:p-6 md:p-8 animate-in fade-in duration-500">
+      <header className="mb-6 sm:mb-8 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h2 className="text-3xl font-bold text-white flex items-center gap-3">
-            <CreditCard className="text-neon-purple" size={32} /> 
-            PAYMENT VERIFICATION
+          <h2 className="text-2xl sm:text-3xl font-bold text-white flex items-center gap-2.5 sm:gap-3">
+            <CreditCard className="text-neon-purple shrink-0" size={28} /> 
+            <span>PAYMENT VERIFICATION</span>
           </h2>
-          <p className="text-gray-400 mt-1">Review UTRs/screenshots, verify deposits, and undo mistakes.</p>
-          <a href="/admin/payments/settings" className="inline-flex items-center gap-2 mt-4 px-4 py-2 bg-gray-800 hover:bg-gray-700 text-white text-sm font-bold rounded-lg transition-colors border border-gray-700">
+          <p className="text-sm sm:text-base text-gray-400 mt-1">Review UTRs/screenshots, verify deposits, and undo mistakes.</p>
+          <a href="/admin/payments/settings" className="inline-flex items-center gap-2 mt-3 sm:mt-4 px-4 py-2 bg-gray-800 hover:bg-gray-700 text-white text-sm font-bold rounded-lg transition-colors border border-gray-700">
             <Settings size={16} /> QR Settings
           </a>
         </div>
-        <div className="relative">
+        <div className="relative w-full lg:w-auto">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
           <input 
             type="text" 
             placeholder="Search Name, UTR, Order..." 
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="bg-[#14141e] border border-gray-800 text-white pl-10 pr-4 py-2 rounded-lg focus:outline-none focus:border-neon-purple focus:ring-1 focus:ring-neon-purple w-72"
+            className="bg-[#14141e] border border-gray-800 text-white pl-10 pr-4 py-2.5 sm:py-2 rounded-lg focus:outline-none focus:border-neon-purple focus:ring-1 focus:ring-neon-purple w-full sm:w-72 text-sm"
           />
         </div>
       </header>
 
       {/* Stats row */}
-      <div className="grid grid-cols-5 gap-4 mb-6">
-        <div className="bg-[#14141e] p-4 rounded-xl border border-gray-800">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4 mb-6">
+        <div className="bg-[#14141e] p-3.5 sm:p-4 rounded-xl border border-gray-800">
           <p className="text-gray-400 text-xs">Pending (No action)</p>
-          <p className="text-xl font-bold text-gray-400">{stats.pending}</p>
+          <p className="text-lg sm:text-xl font-bold text-gray-400">{stats.pending}</p>
         </div>
-        <div className="bg-[#14141e] p-4 rounded-xl border border-gray-800">
+        <div className="bg-[#14141e] p-3.5 sm:p-4 rounded-xl border border-gray-800">
           <p className="text-gray-400 text-xs">Awaiting Verification</p>
-          <p className="text-xl font-bold text-yellow-500">{stats.awaiting}</p>
+          <p className="text-lg sm:text-xl font-bold text-yellow-500">{stats.awaiting}</p>
         </div>
-        <div className="bg-[#14141e] p-4 rounded-xl border border-gray-800">
+        <div className="bg-[#14141e] p-3.5 sm:p-4 rounded-xl border border-gray-800">
           <p className="text-gray-400 text-xs">Verified Payments</p>
-          <p className="text-xl font-bold text-green-400">{stats.verified}</p>
+          <p className="text-lg sm:text-xl font-bold text-green-400">{stats.verified}</p>
         </div>
-        <div className="bg-[#14141e] p-4 rounded-xl border border-gray-800">
+        <div className="bg-[#14141e] p-3.5 sm:p-4 rounded-xl border border-gray-800">
           <p className="text-gray-400 text-xs">Rejected Payments</p>
-          <p className="text-xl font-bold text-red-500">{stats.rejected}</p>
+          <p className="text-lg sm:text-xl font-bold text-red-500">{stats.rejected}</p>
         </div>
-        <div className="bg-[#14141e] p-4 rounded-xl border border-gray-800">
+        <div className="col-span-2 sm:col-span-1 bg-[#14141e] p-3.5 sm:p-4 rounded-xl border border-gray-800">
           <p className="text-gray-400 text-xs">Total Coins Credited</p>
-          <p className="text-xl font-bold text-neon-purple">🪙 {stats.totalCoins}</p>
+          <p className="text-lg sm:text-xl font-bold text-neon-purple">🪙 {stats.totalCoins}</p>
         </div>
       </div>
 
       {/* Tabs */}
-      <div className="flex space-x-1 border-b border-gray-800 mb-6">
-        {["AWAITING_ADMIN", "VERIFIED", "REJECTED", "ALL"].map((f) => (
+      <div className="flex space-x-1 border-b border-gray-800 mb-6 overflow-x-auto no-scrollbar">
+        {["AWAITING_ADMIN", "PENDING", "VERIFIED", "REJECTED", "ALL"].map((f) => (
           <button
             key={f}
             onClick={() => setFilter(f as any)}
-            className={`px-4 py-2 font-medium text-sm transition-colors relative flex items-center gap-2 ${filter === f ? "text-neon-purple" : "text-gray-400 hover:text-white"}`}
+            className={`px-4 py-2.5 font-medium text-xs sm:text-sm transition-colors relative flex items-center gap-2 whitespace-nowrap shrink-0 ${filter === f ? "text-neon-purple font-bold" : "text-gray-400 hover:text-white"}`}
           >
-            {f.replace('_', ' ')}
+            <span>{f.replace('_', ' ')}</span>
+            {f === "AWAITING_ADMIN" && stats.awaiting > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-yellow-500/20 text-yellow-400 text-[10px] font-black border border-yellow-500/40">
+                {stats.awaiting}
+              </span>
+            )}
             {filter === f && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-neon-purple shadow-[0_0_10px_#8b5cf6]" />}
           </button>
         ))}
@@ -201,25 +240,70 @@ export default function AdminPaymentsPage() {
                     </div>
                   </td>
                   <td className="px-6 py-4">
-                    <div className="text-sm">Req Coins: <span className="font-bold text-white">🪙 {p.requestedCoins}</span></div>
-                    <div className="text-sm mt-1">Paid: <span className="font-bold font-mono text-neon-purple">₹{p.paymentAmount}</span></div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span
+                        className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
+                          p.depositMethod === 'UPI_ID_MANUAL' || Number(p.requestedCoins || 0) > QR_DEPOSIT_MAX_AMOUNT
+                            ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
+                            : "bg-cyan-500/15 text-neon-cyan border-cyan-500/40"
+                        }`}
+                      >
+                        {p.depositMethod === 'UPI_ID_MANUAL' || Number(p.requestedCoins || 0) > QR_DEPOSIT_MAX_AMOUNT
+                          ? "UPI ID (> ₹2,000)"
+                          : "QR Only (≤ ₹2,000)"}
+                      </span>
+                    </div>
+                    <div className="text-sm mt-1.5">Deposit: <span className="font-bold text-white">₹{Number(p.requestedCoins || 0).toLocaleString("en-IN")}</span> <span className="text-xs text-gray-400">(🪙 {p.requestedCoins})</span></div>
+                    <div className="text-sm mt-0.5">Payable: <span className="font-bold font-mono text-neon-purple">₹{p.paymentAmount}</span></div>
+                    {p.upiId && (
+                      <div className="text-xs text-gray-300 mt-1">
+                        Admin UPI: <span className="font-mono text-neon-cyan select-all">{p.upiId}</span>
+                      </div>
+                    )}
                     <div className="text-xs text-gray-500 mt-1 font-mono">{p.orderId}</div>
-                    <div className="text-xs text-gray-400 mt-1">QR Version: <span className="text-white font-mono">{p.qrConfigVersion || 1}</span></div>
                     <div className="text-xs text-gray-600 mt-1 text-nowrap">Created: {new Date(p.createdAt).toLocaleString()}</div>
-                    {p.userSubmittedAt && <div className="text-xs text-yellow-500 mt-1 text-nowrap">Paid: {new Date(p.userSubmittedAt).toLocaleString()}</div>}
+                    {(p.submittedAt || p.userSubmittedAt) && (
+                      <div className="text-xs text-yellow-500 mt-0.5 text-nowrap">
+                        Submitted: {new Date(p.submittedAt || p.userSubmittedAt).toLocaleString()}
+                      </div>
+                    )}
                   </td>
                   <td className="px-6 py-4">
                     {p.utr ? (
-                      <div className="text-sm font-mono bg-gray-900 px-2 py-1 rounded w-max border border-gray-700 text-green-400">
-                        UTR: {p.utr}
+                      <div className="flex items-center gap-1.5 w-max">
+                        <div className="text-sm font-mono bg-gray-900 px-2.5 py-1 rounded border border-gray-700 text-green-400 select-all">
+                          UTR: {p.utr}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText(p.utr);
+                            toast.success("UTR copied!");
+                          }}
+                          className="text-gray-400 hover:text-white p-1"
+                          title="Copy UTR"
+                        >
+                          <Copy size={13} />
+                        </button>
                       </div>
                     ) : (
                       <div className="text-xs text-gray-500">No UTR</div>
                     )}
                     {p.screenshotUrl && (
-                      <a href={p.screenshotUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 mt-2 text-xs text-blue-400 hover:underline w-max">
-                        <ImageIcon size={14}/> View Screenshot
-                      </a>
+                      <div className="flex items-center gap-2 mt-2">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewScreenshotUrl(sanitizeUrl(p.screenshotUrl))}
+                          className="flex items-center gap-1 text-xs font-bold text-blue-400 hover:text-blue-300 underline"
+                        >
+                          <ImageIcon size={14} /> View Screenshot
+                        </button>
+                      </div>
+                    )}
+                    {p.rejectionReason && p.status === 'REJECTED' && (
+                      <div className="text-xs text-red-400 mt-2 max-w-[220px] break-words">
+                        Reason: {p.rejectionReason}
+                      </div>
                     )}
                     {p.expiresAt < Date.now() && p.status === 'PENDING' && !p.utr && !p.screenshotUrl && (
                       <div className="text-xs text-red-500 mt-2 font-bold">Expired</div>
@@ -238,14 +322,14 @@ export default function AdminPaymentsPage() {
                         <>
                           <button 
                             disabled={actionLoading === p.orderId}
-                            onClick={() => handleAction("VERIFY", p.orderId)}
+                            onClick={() => handleAction("VERIFY", p)}
                             className="px-3 py-1.5 bg-green-500 text-white hover:bg-green-600 rounded text-xs font-bold transition-colors disabled:opacity-50 shadow-[0_0_10px_rgba(34,197,94,0.3)]"
                           >
-                            ACCEPT
+                            APPROVE
                           </button>
                           <button 
                             disabled={actionLoading === p.orderId}
-                            onClick={() => handleAction("REJECT", p.orderId)}
+                            onClick={() => handleAction("REJECT", p)}
                             className="px-3 py-1.5 bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white rounded text-xs font-bold transition-colors disabled:opacity-50"
                           >
                             REJECT
@@ -255,7 +339,7 @@ export default function AdminPaymentsPage() {
                       {p.undoAvailable && (
                         <button 
                           disabled={actionLoading === p.orderId}
-                          onClick={() => handleAction("UNDO", p.orderId)}
+                          onClick={() => handleAction("UNDO", p)}
                           className="px-3 py-1.5 bg-gray-800 text-gray-300 hover:bg-gray-700 hover:text-white border border-gray-600 rounded text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1"
                         >
                           <Undo2 size={12} /> UNDO
@@ -269,6 +353,216 @@ export default function AdminPaymentsPage() {
           </table>
         </div>
       </div>
+
+      {/* Screenshot Lightbox Modal */}
+      {previewScreenshotUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPreviewScreenshotUrl(null)}
+        >
+          <div
+            className="bg-[#14141e] border border-gray-700 rounded-2xl max-w-2xl w-full p-4 space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <ImageIcon size={16} className="text-blue-400" /> Payment Screenshot
+              </h3>
+              <div className="flex items-center gap-3">
+                <a
+                  href={previewScreenshotUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs text-blue-400 hover:underline font-semibold"
+                >
+                  Open Full Tab
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewScreenshotUrl(null)}
+                  className="p-1.5 rounded-lg bg-gray-800 text-gray-300 hover:text-white"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+            <div className="bg-black rounded-xl overflow-hidden max-h-[75vh] flex items-center justify-center border border-gray-800">
+              <img
+                src={previewScreenshotUrl}
+                alt="Deposit proof"
+                className="max-h-[72vh] w-auto object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Approve Deposit Modal */}
+      {approveTarget && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#14141e] border border-emerald-500/40 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                <ShieldCheck size={20} className="text-emerald-400" /> Verify & Approve Deposit
+              </h3>
+              <button
+                type="button"
+                onClick={() => setApproveTarget(null)}
+                className="p-1.5 rounded-lg bg-gray-800 text-gray-300 hover:text-white"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="bg-[#0d0d14] border border-gray-800 rounded-xl p-3.5 text-xs space-y-1.5 text-gray-300">
+              <div className="flex justify-between">
+                <span className="text-gray-500">User:</span>
+                <span className="font-bold text-white">{usersMap[approveTarget.userId]?.displayName || approveTarget.userName || "Unknown"}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-500">Coins to Credit:</span>
+                <span className="font-extrabold text-emerald-400">₹{Number(approveTarget.requestedCoins || 0).toLocaleString("en-IN")} (🪙 {approveTarget.requestedCoins})</span>
+              </div>
+              {approveTarget.upiId && (
+                <div className="flex justify-between">
+                  <span className="text-gray-500">Admin UPI ID:</span>
+                  <span className="font-mono text-neon-cyan">{approveTarget.upiId}</span>
+                </div>
+              )}
+              {approveTarget.utr && (
+                <div className="flex justify-between">
+                  <span className="text-gray-500">Submitted UTR:</span>
+                  <span className="font-mono text-green-400">{approveTarget.utr}</span>
+                </div>
+              )}
+            </div>
+
+            {approveTarget.screenshotUrl && (
+              <button
+                type="button"
+                onClick={() => setPreviewScreenshotUrl(sanitizeUrl(approveTarget.screenshotUrl))}
+                className="w-full py-2 px-3 rounded-lg bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/30 text-blue-300 text-xs font-bold flex items-center justify-center gap-1.5"
+              >
+                <ImageIcon size={14} /> View Submitted Screenshot
+              </button>
+            )}
+
+            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 cursor-pointer text-xs text-gray-200 leading-relaxed">
+              <input
+                type="checkbox"
+                checked={bankVerifiedChecked}
+                onChange={(e) => setBankVerifiedChecked(e.target.checked)}
+                className="mt-0.5 rounded border-gray-600 accent-emerald-500"
+              />
+              <span>
+                I have verified bank / UPI transaction records confirming exact payment of{" "}
+                <strong>₹{approveTarget.paymentAmount}</strong> is settled and successful (not pending, failed, or reversed).
+              </span>
+            </label>
+
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setApproveTarget(null)}
+                className="flex-1 py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-bold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!bankVerifiedChecked || actionLoading === approveTarget.orderId}
+                onClick={() =>
+                  submitAction("VERIFY", approveTarget.orderId, {
+                    verificationConfirmed: bankVerifiedChecked,
+                  })
+                }
+                className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold disabled:opacity-50"
+              >
+                {actionLoading === approveTarget.orderId ? "Crediting..." : "Confirm & Credit"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reject Deposit Modal */}
+      {rejectTarget && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#14141e] border border-red-500/40 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                <XCircle size={20} className="text-red-400" /> Reject Deposit Request
+              </h3>
+              <button
+                type="button"
+                onClick={() => setRejectTarget(null)}
+                className="p-1.5 rounded-lg bg-gray-800 text-gray-300 hover:text-white"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="bg-[#0d0d14] border border-gray-800 rounded-xl p-3 text-xs space-y-1 text-gray-300">
+              <p>User: <strong className="text-white">{usersMap[rejectTarget.userId]?.displayName || rejectTarget.userName || "Unknown"}</strong></p>
+              <p>Amount: <strong className="text-white">₹{Number(rejectTarget.requestedCoins || 0).toLocaleString("en-IN")}</strong></p>
+              {rejectTarget.utr && <p>UTR: <span className="font-mono text-yellow-400">{rejectTarget.utr}</span></p>}
+            </div>
+
+            <div className="space-y-2">
+              <label htmlFor="admin-reject-reason" className="block text-xs font-bold text-gray-200">
+                Rejection Reason <span className="text-red-400">*</span>
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  "UTR not found in bank statement",
+                  "Amount mismatch",
+                  "Payment pending/failed",
+                  "Invalid or edited screenshot",
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setRejectionReason(preset)}
+                    className="px-2 py-1 rounded-md bg-gray-800 hover:bg-gray-700 text-[11px] text-gray-300 border border-gray-700"
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                id="admin-reject-reason"
+                rows={3}
+                value={rejectionReason}
+                onChange={(e) => setRejectionReason(e.target.value)}
+                placeholder="Enter reason for rejecting this deposit..."
+                className="w-full bg-[#0d0d14] border border-gray-700 rounded-xl p-3 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-red-500"
+              />
+            </div>
+
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setRejectTarget(null)}
+                className="flex-1 py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-bold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!rejectionReason.trim() || actionLoading === rejectTarget.orderId}
+                onClick={() =>
+                  submitAction("REJECT", rejectTarget.orderId, {
+                    rejectionReason: rejectionReason.trim(),
+                  })
+                }
+                className="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-extrabold disabled:opacity-50"
+              >
+                {actionLoading === rejectTarget.orderId ? "Rejecting..." : "Reject Deposit"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -30,7 +30,7 @@ export async function verifyRequestUser(req: Request): Promise<string> {
     const decoded = await adminAuth.verifyIdToken(match[1]);
     return decoded.uid;
   } catch (error) {
-    console.error('[LUDOX] verifyIdToken error:', error);
+    console.error('[KGF Ludo] verifyIdToken error:', error);
     throw new UnauthorizedError('Invalid or expired auth token.');
   }
 }

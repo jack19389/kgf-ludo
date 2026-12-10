@@ -1,22 +1,61 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/admin';
 import { verifyRequestUser, UnauthorizedError } from '@/lib/auth/server';
+import { sanitizeUserTransactionDescription } from '@/lib/payments/sanitizeTransactionDisplay';
 
 export async function GET(req: NextRequest) {
   try {
     const userId = await verifyRequestUser(req);
 
-    // 1. Fetch direct coin ledger transactions
-    const coinTxSnap = await adminDb
-      .collection('coinTransactions')
-      .where('userId', '==', userId)
-      .get();
+    // Fetch coinTransactions, paymentRequests, and withdrawRequests in parallel
+    const [coinTxSnap, paymentsSnap, withdrawSnap] = await Promise.all([
+      adminDb.collection('coinTransactions').where('userId', '==', userId).get(),
+      adminDb.collection('paymentRequests').where('userId', '==', userId).get(),
+      adminDb.collection('withdrawRequests').where('userId', '==', userId).get(),
+    ]);
+
+    const paymentStatusMap = new Map<string, string>();
+    paymentsSnap.forEach((doc) => {
+      const data = doc.data();
+      const orderId = data.orderId || doc.id;
+      if (data.status) paymentStatusMap.set(orderId, data.status);
+    });
+
+    const withdrawStatusMap = new Map<string, string>();
+    withdrawSnap.forEach((doc) => {
+      const data = doc.data();
+      if (data.status) withdrawStatusMap.set(doc.id, data.status);
+    });
 
     const transactions: any[] = [];
     const recordedReferenceIds = new Set<string>();
 
     coinTxSnap.forEach((doc) => {
       const data = doc.data();
+      const rawType = data.type || '';
+
+      // User requirement: Show deposit, withdraw, and penalty/debt-recovery history in user wallet
+      const isDeposit = rawType === 'DEPOSIT' || rawType === 'ADMIN_ADD' || rawType === 'BONUS';
+      const isPenalty = rawType === 'ADMIN_PENALTY' || rawType === 'PENALTY_ONE_KILL_WRONG_MODE';
+      const isWithdraw = rawType === 'WITHDRAW' || rawType === 'ADMIN_DEDUCT' || rawType === 'ADMIN_REVERSAL' || rawType === 'ADJUSTMENT' || rawType === 'REVERSAL' || isPenalty;
+
+      if (!isDeposit && !isWithdraw) {
+        return; // Exclude MATCH_JOIN_LOCK, MATCH_WIN, MATCH_REFUND, and other game transactions
+      }
+
+      // If an admin undid a rejection back to PENDING, hide the stale REJECTED entry from user history
+      if (data.referenceId && data.status === 'REJECTED') {
+        const currentWithdrawStatus = withdrawStatusMap.get(data.referenceId);
+        const currentPaymentStatus = paymentStatusMap.get(data.referenceId);
+        if (
+          currentWithdrawStatus === 'PENDING' ||
+          currentPaymentStatus === 'PENDING' ||
+          currentPaymentStatus === 'AWAITING_ADMIN'
+        ) {
+          return;
+        }
+      }
+
       const rawCreatedAt = data.createdAt;
       let createdAt = Date.now();
       if (rawCreatedAt && typeof rawCreatedAt === 'object' && 'toMillis' in rawCreatedAt) {
@@ -30,26 +69,18 @@ export async function GET(req: NextRequest) {
         recordedReferenceIds.add(data.referenceId);
       }
 
-      // Sanitize referenceId, description, and type so NO admin UID or admin reference is ever exposed
-      let safeReferenceId = data.referenceId || id;
-      if (typeof safeReferenceId === 'string' && (safeReferenceId.startsWith('ADMIN_') || safeReferenceId.toLowerCase().includes('admin'))) {
-        safeReferenceId = `TXN_${id.slice(-8).toUpperCase()}`;
-      }
+      // Sanitize description and type so NO admin UID, admin reference, order ID, or internal transaction ID is exposed to users
+      const safeDescription = sanitizeUserTransactionDescription(
+        data.description,
+        isDeposit ? 'Coin Deposit' : 'Wallet Withdrawal'
+      );
 
-      let safeDescription = data.description || 'Wallet Transaction';
-      if (typeof safeDescription === 'string') {
-        safeDescription = safeDescription
-          .replace(/ADMIN_[A-Za-z0-9_-]+/gi, 'Wallet Adjustment')
-          .replace(/dev-admin[A-Za-z0-9_-]*/gi, '')
-          .replace(/by Admin/gi, '')
-          .replace(/Admin Refund/gi, 'Match Refund')
-          .trim();
-      }
-
-      let safeType = data.type || 'ADJUSTMENT';
+      let safeType = data.type || (isDeposit ? 'DEPOSIT' : 'WITHDRAW');
       if (safeType === 'ADMIN_ADD') safeType = 'BONUS';
-      if (safeType === 'ADMIN_DEDUCT') safeType = 'ADJUSTMENT';
+      if (safeType === 'ADMIN_DEDUCT') safeType = 'WITHDRAW';
       if (safeType === 'ADMIN_REVERSAL') safeType = 'REVERSAL';
+      if (safeType === 'ADJUSTMENT') safeType = 'WITHDRAW';
+      if (isPenalty) safeType = 'PENALTY';
 
       transactions.push({
         id,
@@ -58,25 +89,21 @@ export async function GET(req: NextRequest) {
         amount: data.amount,
         balanceBefore: data.balanceBefore ?? null,
         balanceAfter: data.balanceAfter ?? null,
+        debtRecovered: data.debtRecovered ?? null,
         status: data.status || 'COMPLETED',
-        referenceId: safeReferenceId,
         description: safeDescription,
         createdAt
       });
     });
 
-    // 2. Fetch payment requests to capture pending or legacy QR deposit records
-    const paymentsSnap = await adminDb
-      .collection('paymentRequests')
-      .where('userId', '==', userId)
-      .get();
-
+    // 2. Fetch payment requests to capture pending, verified, or cancelled QR deposit records
     paymentsSnap.forEach((doc) => {
       const data = doc.data();
       const orderId = data.orderId || doc.id;
 
-      // Skip if already recorded in coinTransactions
-      if (recordedReferenceIds.has(orderId)) return;
+      const isActivePending = data.status === 'PENDING' || data.status === 'AWAITING_ADMIN';
+      // Skip finalized records already recorded in coinTransactions (keep active PENDING/AWAITING_ADMIN/CANCELLED visible after Undo)
+      if (recordedReferenceIds.has(orderId) && !isActivePending && data.status !== 'CANCELLED') return;
 
       const rawCreatedAt = data.createdAt;
       let createdAt = Date.now();
@@ -86,6 +113,8 @@ export async function GET(req: NextRequest) {
         createdAt = rawCreatedAt;
       }
 
+      const isExpired = data.expiresAt && Date.now() > data.expiresAt;
+
       let status = 'PENDING';
       if (data.status === 'VERIFIED' || data.status === 'PAID') {
         status = 'COMPLETED';
@@ -93,7 +122,12 @@ export async function GET(req: NextRequest) {
         status = 'REJECTED';
       } else if (data.status === 'AWAITING_ADMIN') {
         status = 'AWAITING_ADMIN';
+      } else if (data.status === 'CANCELLED' || data.status === 'EXPIRED' || (data.status === 'PENDING' && isExpired)) {
+        status = 'CANCELLED';
       }
+
+      const isManualUpi = data.depositMethod === 'UPI_ID_MANUAL';
+      const methodLabel = isManualUpi ? 'UPI Deposit' : 'QR Deposit';
 
       transactions.push({
         id: `PAY_${orderId}`,
@@ -101,44 +135,57 @@ export async function GET(req: NextRequest) {
         type: 'DEPOSIT',
         amount: Number(data.creditedCoins || data.requestedCoins || data.paymentAmount || 0),
         status,
-        referenceId: orderId,
         description: status === 'COMPLETED'
-          ? `QR Deposit Verified (Order ${orderId})`
+          ? `${methodLabel} Verified`
           : status === 'AWAITING_ADMIN'
-          ? `QR Deposit Submitted - Awaiting Admin Approval`
-          : status === 'REJECTED'
-          ? `QR Deposit Rejected by Admin`
-          : `QR Deposit Request (Order ${orderId})`,
-        createdAt: data.verifiedAt || data.submittedAt || createdAt
+            ? `${methodLabel} Submitted - Pending Admin Verification`
+            : status === 'REJECTED'
+              ? `${methodLabel} Rejected${data.rejectionReason ? `: ${data.rejectionReason}` : ''}`
+              : status === 'CANCELLED'
+                ? `${methodLabel} Cancelled`
+                : `${methodLabel} Request`,
+        createdAt: data.cancelledAt || data.undoneAt || data.verifiedAt || data.submittedAt || createdAt
       });
     });
 
-    // 3. Fetch withdrawal requests to capture pending withdrawals
-    const withdrawSnap = await adminDb
-      .collection('withdrawRequests')
-      .where('userId', '==', userId)
-      .get();
-
+    // 3. Fetch withdrawal requests to capture pending, cancelled, or rejected withdrawals
     withdrawSnap.forEach((doc) => {
       const data = doc.data();
       const reqId = doc.id;
 
-      // Skip if already recorded in coinTransactions
-      if (recordedReferenceIds.has(reqId)) return;
+      const rawCreatedAt = data.createdAt;
+      let createdAt = typeof rawCreatedAt === 'number' ? rawCreatedAt : Date.now();
 
       if (data.status === 'PENDING') {
-        const rawCreatedAt = data.createdAt;
-        let createdAt = typeof rawCreatedAt === 'number' ? rawCreatedAt : Date.now();
-
+        // Always show currently pending withdrawal (even if a previous admin action was undone)
+        transactions.push({
+          id: `WITHDRAW_REQ_${reqId}`,
+          userId,
+          type: 'WITHDRAW',
+          amount: -Number(data.amount || 0),
+          status: 'PENDING',
+          description: `Withdrawal Pending Approval (${data.method || 'UPI'})`,
+          createdAt: data.undoneAt || createdAt
+        });
+      } else if (data.status === 'CANCELLED') {
+        transactions.push({
+          id: `WITHDRAW_REQ_${reqId}`,
+          userId,
+          type: 'WITHDRAW',
+          amount: -Number(data.amount || 0),
+          status: 'CANCELLED',
+          description: `Withdrawal Request Cancelled`,
+          createdAt: data.cancelledAt || createdAt
+        });
+      } else if (data.status === 'REJECTED' && !recordedReferenceIds.has(reqId)) {
         transactions.push({
           id: `WITHDRAW_${reqId}`,
           userId,
           type: 'WITHDRAW',
           amount: -Number(data.amount || 0),
-          status: 'PENDING',
-          referenceId: reqId,
-          description: `Withdrawal Pending Approval (${data.method || 'UPI'}: ${data.paymentAddress || data.upiId || 'Account'})`,
-          createdAt
+          status: 'REJECTED',
+          description: `Withdrawal Rejected`,
+          createdAt: data.processedAt || createdAt
         });
       }
     });

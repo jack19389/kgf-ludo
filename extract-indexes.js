@@ -42,13 +42,13 @@ async function run() {
   }
 
   try {
-    await db.collection('matches').where('playerA', '==', 'test').where('status', 'in', ['WAITING', 'ROOM_READY']).get();
+    await db.collection('matches').where('playerA', '==', 'test').where('status', 'in', ['WAITING_FOR_PLAYER', 'MATCH_READY', 'WAITING_FOR_ROOM_CODE', 'ROOM_CODE_SUBMITTED', 'PLAYING', 'RESULT_PENDING']).get();
   } catch (e) {
     addLink(e, 'Active Match Check Player A (matches: playerA, status)');
   }
 
   try {
-    await db.collection('matches').where('playerB', '==', 'test').where('status', 'in', ['WAITING', 'ROOM_READY']).get();
+    await db.collection('matches').where('playerB', '==', 'test').where('status', 'in', ['WAITING_FOR_PLAYER', 'MATCH_READY', 'WAITING_FOR_ROOM_CODE', 'ROOM_CODE_SUBMITTED', 'PLAYING', 'RESULT_PENDING']).get();
   } catch (e) {
     addLink(e, 'Active Match Check Player B (matches: playerB, status)');
   }
@@ -60,9 +60,9 @@ async function run() {
   }
 
   try {
-    await db.collection('matches').where('status', '==', 'WAITING').where('entryAmount', '==', 50).get();
+    await db.collection('matches').where('status', '==', 'WAITING_FOR_PLAYER').where('entryAmount', '==', 50).get();
   } catch (e) {
-    addLink(e, 'Legacy Matchmaking (matches: status, entryAmount)');
+    addLink(e, 'Matchmaking (matches: status, entryAmount)');
   }
 
   console.log('\n\n--- REQUIRED FIREBASE INDEXES ---');

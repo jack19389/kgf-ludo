@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb, ServerConfigError } from '@/lib/firebase/admin';
 import { PhonePeProvider } from '@/lib/payments/phonepe';
+import { applyWalletCredit } from '@/lib/wallet/balance';
 
 export async function POST(req: NextRequest) {
   try {
@@ -50,10 +51,10 @@ export async function POST(req: NextRequest) {
 
       if (code === 'PAYMENT_SUCCESS') {
         const coinsToAdd = paymentData.coins;
-        const newBalance = (userData.balance || 0) + coinsToAdd;
+        const creditCalc = applyWalletCredit(userData.balance, coinsToAdd);
 
         // 1. Update User Balance
-        transaction.update(userRef, { balance: newBalance });
+        transaction.update(userRef, { balance: creditCalc.balanceAfter });
 
         // 2. Create Transaction Ledger Entry
         const ledgerRef = adminDb.collection('coinTransactions').doc();
@@ -62,10 +63,17 @@ export async function POST(req: NextRequest) {
           userId: paymentData.userId,
           type: 'DEPOSIT',
           amount: coinsToAdd,
-          balanceBefore: userData.balance || 0,
-          balanceAfter: newBalance,
+          balanceBefore: creditCalc.balanceBefore,
+          balanceAfter: creditCalc.balanceAfter,
+          debtBefore: creditCalc.debtBefore,
+          debtAfter: creditCalc.debtAfter,
+          debtRecovered: creditCalc.debtRecovered,
+          netCreditedToAvailable: creditCalc.netCreditedToAvailable,
           referenceId: merchantTransactionId,
-          description: `PhonePe Deposit - ${merchantTransactionId}`,
+          description:
+            creditCalc.debtRecovered > 0
+              ? `PhonePe Deposit - ${merchantTransactionId} (Debt recovered: 🪙${creditCalc.debtRecovered})`
+              : `PhonePe Deposit - ${merchantTransactionId}`,
           createdAt: Date.now()
         });
 

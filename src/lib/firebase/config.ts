@@ -37,7 +37,7 @@ if (isConfigured) {
 } else {
   if (typeof window !== "undefined") {
     console.warn(
-      "[LUDOX] Firebase is not configured. Add your credentials to .env.local to enable authentication and database features. See .env.example for the required variables."
+      "[KGF Ludo] Firebase is not configured. Add your credentials to .env.local to enable authentication and database features. See .env.example for the required variables."
     );
   }
 }

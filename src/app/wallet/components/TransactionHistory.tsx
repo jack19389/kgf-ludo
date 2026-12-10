@@ -14,20 +14,17 @@ import {
   Clock, 
   CheckCircle2, 
   XCircle, 
-  Copy, 
-  Check, 
   RefreshCw, 
   Sparkles, 
   AlertCircle 
 } from "lucide-react";
-import toast from "react-hot-toast";
+import { sanitizeUserTransactionDescription } from "@/lib/payments/sanitizeTransactionDisplay";
 
 export interface TransactionItem {
   id: string;
   type: string;
   amount: number;
   status: string;
-  referenceId?: string;
   description?: string;
   createdAt: number;
   balanceBefore?: number | null;
@@ -39,8 +36,7 @@ export default function TransactionHistory({ onDepositClick }: { onDepositClick?
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [filter, setFilter] = useState<"ALL" | "DEPOSITS" | "WITHDRAWALS" | "MATCHES">("ALL");
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<"ALL" | "DEPOSITS" | "WITHDRAWALS">("ALL");
 
   const fetchTransactions = useCallback(async (isManualRefresh = false) => {
     if (!user) return;
@@ -68,66 +64,53 @@ export default function TransactionHistory({ onDepositClick }: { onDepositClick?
     fetchTransactions();
   }, [fetchTransactions]);
 
-  // Real-time listener for new coin transactions
+  // Real-time listener for coin transactions, payment requests, and withdrawal requests
   useEffect(() => {
     if (!user || !db) return;
 
-    const q = query(
-      collection(db, "coinTransactions"),
-      where("userId", "==", user.uid)
+    const unsubCoins = onSnapshot(
+      query(collection(db, "coinTransactions"), where("userId", "==", user.uid)),
+      () => fetchTransactions(),
+      (error) => console.warn("Real-time coins subscription warning:", error)
     );
 
-    const unsubscribe = onSnapshot(
-      q,
-      () => {
-        // When any transaction updates, re-sync through the unified API
-        fetchTransactions();
-      },
-      (error) => {
-        console.warn("Real-time transactions subscription warning:", error);
-      }
+    const unsubPayments = onSnapshot(
+      query(collection(db, "paymentRequests"), where("userId", "==", user.uid)),
+      () => fetchTransactions(),
+      (error) => console.warn("Real-time payments subscription warning:", error)
     );
 
-    return () => unsubscribe();
+    const unsubWithdrawals = onSnapshot(
+      query(collection(db, "withdrawRequests"), where("userId", "==", user.uid)),
+      () => fetchTransactions(),
+      (error) => console.warn("Real-time withdrawals subscription warning:", error)
+    );
+
+    const handleWalletUpdated = () => fetchTransactions();
+    window.addEventListener("wallet-updated", handleWalletUpdated);
+
+    return () => {
+      unsubCoins();
+      unsubPayments();
+      unsubWithdrawals();
+      window.removeEventListener("wallet-updated", handleWalletUpdated);
+    };
   }, [user, fetchTransactions]);
 
-  const getSafeReferenceId = (ref?: string, fallbackId?: string) => {
-    const raw = ref || fallbackId || "";
-    if (!raw || raw.toLowerCase().includes("admin") || raw.toLowerCase().includes("user")) {
-      return `TXN_${(fallbackId || raw || "000000").slice(-8).toUpperCase()}`;
-    }
-    return raw;
-  };
-
-  const getSafeDescription = (desc?: string) => {
-    if (!desc) return "Wallet Transaction";
-    return desc
-      .replace(/ADMIN_[A-Za-z0-9_-]+/gi, "Wallet Adjustment")
-      .replace(/dev-admin[A-Za-z0-9_-]*/gi, "")
-      .replace(/by Admin/gi, "")
-      .replace(/Admin /gi, "")
-      .replace(/\(\s*\)/g, "")
-      .trim();
-  };
-
-  const handleCopyId = (rawId: string, fallbackId?: string) => {
-    const safeId = getSafeReferenceId(rawId, fallbackId);
-    navigator.clipboard.writeText(safeId);
-    setCopiedId(safeId);
-    toast.success("Transaction ID copied!");
-    setTimeout(() => setCopiedId(null), 2000);
-  };
-
   const filteredTransactions = transactions.filter((tx) => {
-    if (filter === "DEPOSITS") return tx.type === "DEPOSIT" || tx.type === "ADMIN_ADD" || tx.type === "BONUS";
-    if (filter === "WITHDRAWALS") return tx.type === "WITHDRAW" || tx.type === "ADMIN_DEDUCT" || tx.type === "ADMIN_REVERSAL" || tx.type === "ADJUSTMENT" || tx.type === "REVERSAL";
-    if (filter === "MATCHES") return tx.type.startsWith("MATCH_");
-    return true;
+    const isDeposit = tx.type === "DEPOSIT" || tx.type === "ADMIN_ADD" || tx.type === "BONUS";
+    const isPenalty = tx.type === "PENALTY" || tx.type === "ADMIN_PENALTY" || tx.type === "PENALTY_ONE_KILL_WRONG_MODE";
+    const isWithdraw = tx.type === "WITHDRAW" || tx.type === "ADMIN_DEDUCT" || tx.type === "ADMIN_REVERSAL" || tx.type === "ADJUSTMENT" || tx.type === "REVERSAL" || isPenalty;
+
+    if (filter === "DEPOSITS") return isDeposit;
+    if (filter === "WITHDRAWALS") return isWithdraw;
+    return isDeposit || isWithdraw;
   });
 
   const getTransactionBadge = (tx: TransactionItem) => {
     const isCompleted = tx.status === "COMPLETED" || tx.status === "SUCCESS" || tx.status === "APPROVED";
     const isPending = tx.status === "PENDING" || tx.status === "AWAITING_ADMIN";
+    const isCancelled = tx.status === "CANCELLED" || tx.status === "EXPIRED";
     const isRejected = tx.status === "REJECTED" || tx.status === "FAILED";
     const isRefunded = tx.type === "MATCH_REFUND" || tx.status === "REFUNDED";
 
@@ -142,6 +125,13 @@ export default function TransactionHistory({ onDepositClick }: { onDepositClick?
       return (
         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-yellow-500/10 text-yellow-400 border border-yellow-500/30 animate-pulse">
           <Clock size={12} /> {tx.status === "AWAITING_ADMIN" ? "Under Review" : "Pending"}
+        </span>
+      );
+    }
+    if (isCancelled) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-gray-500/10 text-gray-400 border border-gray-500/30">
+          <XCircle size={12} /> Cancelled
         </span>
       );
     }
@@ -206,6 +196,9 @@ export default function TransactionHistory({ onDepositClick }: { onDepositClick?
           </div>
         );
       case "ADMIN_DEDUCT":
+      case "ADMIN_PENALTY":
+      case "PENALTY":
+      case "PENALTY_ONE_KILL_WRONG_MODE":
       case "ADMIN_REVERSAL":
       case "ADJUSTMENT":
       case "REVERSAL":
@@ -241,9 +234,13 @@ export default function TransactionHistory({ onDepositClick }: { onDepositClick?
       case "ADMIN_DEDUCT":
       case "ADJUSTMENT":
         return "Wallet Adjustment";
+      case "PENALTY":
+      case "ADMIN_PENALTY":
+      case "PENALTY_ONE_KILL_WRONG_MODE":
+        return "Penalty Deduction";
       case "ADMIN_REVERSAL":
       case "REVERSAL":
-        return "Wallet Reversal";
+        return tx.amount > 0 ? "Withdrawal Reversal" : "Deposit Reversal";
       default:
         return tx.type.replace(/_/g, " ");
     }
@@ -255,17 +252,28 @@ export default function TransactionHistory({ onDepositClick }: { onDepositClick?
       tx.type === "MATCH_WIN" ||
       tx.type === "MATCH_REFUND" ||
       tx.type === "ADMIN_ADD" ||
-      tx.type === "BONUS";
+      tx.type === "BONUS" ||
+      ((tx.type === "ADMIN_REVERSAL" || tx.type === "REVERSAL") && tx.amount > 0);
 
     const isDebit =
       tx.type === "WITHDRAW" ||
       tx.type === "MATCH_JOIN_LOCK" ||
       tx.type === "ADMIN_DEDUCT" ||
-      tx.type === "ADMIN_REVERSAL" ||
       tx.type === "ADJUSTMENT" ||
-      tx.type === "REVERSAL";
+      tx.type === "PENALTY" ||
+      tx.type === "ADMIN_PENALTY" ||
+      tx.type === "PENALTY_ONE_KILL_WRONG_MODE" ||
+      ((tx.type === "ADMIN_REVERSAL" || tx.type === "REVERSAL") && tx.amount <= 0);
 
     const absAmount = Math.abs(tx.amount);
+
+    if (tx.status === "CANCELLED" || tx.status === "EXPIRED") {
+      return (
+        <span className="font-mono font-bold text-gray-500 line-through text-base">
+          🪙 {absAmount}
+        </span>
+      );
+    }
 
     if (tx.status === "PENDING" || tx.status === "AWAITING_ADMIN") {
       return (
@@ -302,7 +310,7 @@ export default function TransactionHistory({ onDepositClick }: { onDepositClick?
     <div className="mt-8 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <h3 className="text-xl font-bold flex items-center gap-2 text-white">
-          <History className="text-neon-purple" size={22} /> Transaction History
+          <History className="text-neon-purple" size={22} /> Deposit & Withdrawal History
         </h3>
 
         <div className="flex items-center gap-2">
@@ -348,16 +356,6 @@ export default function TransactionHistory({ onDepositClick }: { onDepositClick?
             >
               Withdrawals
             </button>
-            <button
-              onClick={() => setFilter("MATCHES")}
-              className={`px-3 py-1.5 rounded-lg font-semibold transition-all ${
-                filter === "MATCHES"
-                  ? "bg-cyan-600 text-white shadow-sm"
-                  : "text-gray-400 hover:text-white"
-              }`}
-            >
-              Matches
-            </button>
           </div>
         </div>
       </div>
@@ -365,7 +363,7 @@ export default function TransactionHistory({ onDepositClick }: { onDepositClick?
       {loading ? (
         <div className="glass-card p-12 text-center border border-gray-800/80 rounded-2xl flex flex-col items-center justify-center space-y-3">
           <RefreshCw className="animate-spin text-neon-purple" size={32} />
-          <p className="text-gray-400 text-sm">Loading your wallet transactions...</p>
+          <p className="text-gray-400 text-sm">Loading your deposit and withdrawal history...</p>
         </div>
       ) : filteredTransactions.length === 0 ? (
         <div className="glass-card p-12 text-center border-dashed border-2 border-gray-800 rounded-2xl space-y-4">
@@ -376,8 +374,8 @@ export default function TransactionHistory({ onDepositClick }: { onDepositClick?
             <h4 className="text-lg font-bold text-white">No transactions found</h4>
             <p className="text-sm text-gray-500 max-w-sm mx-auto mt-1">
               {filter === "ALL"
-                ? "You haven't made any deposits, withdrawals, or match games yet."
-                : `No ${filter.toLowerCase()} transactions found.`}
+                ? "You haven't made any deposits or withdrawals yet."
+                : `No ${filter.toLowerCase()} found.`}
             </p>
           </div>
           {onDepositClick && filter === "ALL" && (
@@ -409,7 +407,7 @@ export default function TransactionHistory({ onDepositClick }: { onDepositClick?
                     </div>
 
                     <p className="text-xs text-gray-400 mt-0.5 line-clamp-1">
-                      {getSafeDescription(tx.description)}
+                      {sanitizeUserTransactionDescription(tx.description)}
                     </p>
 
                     <div className="flex items-center gap-3 text-[11px] text-gray-500 mt-1">
@@ -417,21 +415,6 @@ export default function TransactionHistory({ onDepositClick }: { onDepositClick?
                         dateStyle: 'medium',
                         timeStyle: 'short'
                       })}</span>
-
-                      {tx.referenceId && (
-                        <button
-                          onClick={() => handleCopyId(tx.referenceId, tx.id)}
-                          className="flex items-center gap-1 hover:text-gray-300 font-mono transition-colors"
-                          title="Copy Transaction ID"
-                        >
-                          <span>Txn #{getSafeReferenceId(tx.referenceId, tx.id).slice(-8)}</span>
-                          {copiedId === getSafeReferenceId(tx.referenceId, tx.id) ? (
-                            <Check size={11} className="text-emerald-400" />
-                          ) : (
-                            <Copy size={11} />
-                          )}
-                        </button>
-                      )}
                     </div>
                   </div>
                 </div>

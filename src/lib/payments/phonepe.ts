@@ -20,8 +20,8 @@ export class PhonePeProvider {
   }
 
   private getBaseUrl() {
-    return this.config.environment === 'PROD' 
-      ? 'https://api.phonepe.com/apis/hermes' 
+    return this.config.environment === 'PROD'
+      ? 'https://api.phonepe.com/apis/hermes'
       : 'https://api-preprod.phonepe.com/apis/pg-sandbox';
   }
 
@@ -44,7 +44,7 @@ export class PhonePeProvider {
         mock: true,
         data: {
           instrumentResponse: {
-            intentUrl: `upi://pay?pa=mock@upi&pn=LUDOX&am=${amount}&tr=${orderId}`,
+            intentUrl: `upi://pay?pa=mock@upi&pn=KGF%20Ludo&am=${amount}&tr=${orderId}`,
             qrData: `mock_qr_base64_data_for_${orderId}`
           }
         }

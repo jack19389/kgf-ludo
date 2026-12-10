@@ -2,11 +2,24 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/admin';
 import { verifyRequestUser } from '@/lib/auth/server';
 import { FieldValue } from 'firebase-admin/firestore';
+import { toIndiaE164Phone } from '@/lib/utils/phone';
 
 export async function POST(req: NextRequest) {
   try {
     const userId = await verifyRequestUser(req);
     const updates = await req.json();
+
+    let normalizedPhone: string | undefined;
+    if (updates.phoneNumber !== undefined && String(updates.phoneNumber).trim() !== '') {
+      const parsedPhone = toIndiaE164Phone(String(updates.phoneNumber));
+      if (!parsedPhone) {
+        return NextResponse.json(
+          { error: 'Please enter a valid 10-digit phone number.' },
+          { status: 400 }
+        );
+      }
+      normalizedPhone = parsedPhone;
+    }
 
     const result = await adminDb.runTransaction(async (transaction) => {
       const userRef = adminDb.collection('users').doc(userId);
@@ -25,9 +38,9 @@ export async function POST(req: NextRequest) {
         changes.push(`Name changed from '${oldData.displayName || 'None'}' to '${updates.displayName}'`);
       }
 
-      if (updates.phoneNumber !== undefined && updates.phoneNumber !== oldData.phoneNumber) {
-        newUpdates.phoneNumber = updates.phoneNumber;
-        changes.push(`Phone changed from '${oldData.phoneNumber || 'None'}' to '${updates.phoneNumber}'`);
+      if (normalizedPhone !== undefined && normalizedPhone !== oldData.phoneNumber) {
+        newUpdates.phoneNumber = normalizedPhone;
+        changes.push(`Phone changed from '${oldData.phoneNumber || 'None'}' to '${normalizedPhone}'`);
       }
 
       if (updates.photoURL !== undefined && updates.photoURL !== oldData.photoURL) {

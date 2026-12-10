@@ -13,6 +13,12 @@ export interface LandingPageSettings {
 }
 
 import { FeeConfig, DEFAULT_FEE_CONFIG } from "@/lib/utils/fee";
+import { ReferralSettings, DEFAULT_REFERRAL_SETTINGS } from "@/lib/referral/types";
+import {
+  DEFAULT_TELEGRAM_SUPPORT_URL,
+  getTelegramHandle,
+  normalizeTelegramUrl,
+} from "@/lib/utils/telegram";
 
 export interface MatchPricingTier {
   id: string;
@@ -27,8 +33,13 @@ export const defaultPlatformFeeConfig = DEFAULT_FEE_CONFIG;
 export interface PlatformSettings {
   matchPricing: MatchPricingTier[];
   feeConfig?: PlatformFeeConfig;
+  resultVerification?: {
+    autoSettleMode: 'ADMIN_REVIEW' | 'AUTO_SETTLE';
+  };
   announcements: { id: number; text: string; date: string }[];
   maintenanceMode: boolean;
+  supportTelegramUrl?: string;
+  supportEmail?: string;
   emergencyFreezes?: {
     platform: boolean;
     coins: boolean;
@@ -42,6 +53,10 @@ interface SettingsContextType {
   updateLandingSettings: (newSettings: LandingPageSettings) => Promise<void>;
   platformSettings: PlatformSettings;
   updatePlatformSettings: (newSettings: PlatformSettings) => Promise<void>;
+  referralSettings: ReferralSettings;
+  telegramSupportUrl: string;
+  telegramHandle: string;
+  supportEmail: string;
   loading: boolean;
 }
 
@@ -65,17 +80,24 @@ const defaultPlatformSettings: PlatformSettings = {
     { id: "tier-3", entryFee: 1500, pool: 2700, platformFee: 300 },
   ],
   feeConfig: defaultPlatformFeeConfig,
+  resultVerification: {
+    autoSettleMode: 'ADMIN_REVIEW',
+  },
   announcements: [
-    { id: 1, text: "🎉 Welcome to LUDOX! Play daily tournaments to win extra prizes.", date: "Just now" }
+    { id: 1, text: "🎉 Welcome to KGF Ludo! Play daily tournaments to win extra prizes.", date: "Just now" }
   ],
   maintenanceMode: false
 };
 
 const SettingsContext = createContext<SettingsContextType>({
   landingSettings: defaultLandingSettings,
-  updateLandingSettings: async () => {},
+  updateLandingSettings: async () => { },
   platformSettings: defaultPlatformSettings,
-  updatePlatformSettings: async () => {},
+  updatePlatformSettings: async () => { },
+  referralSettings: DEFAULT_REFERRAL_SETTINGS,
+  telegramSupportUrl: DEFAULT_TELEGRAM_SUPPORT_URL,
+  telegramHandle: getTelegramHandle(DEFAULT_TELEGRAM_SUPPORT_URL),
+  supportEmail: "support@kgfludo.com",
   loading: false,
 });
 
@@ -84,6 +106,9 @@ export const useSettings = () => useContext(SettingsContext);
 export const SettingsProvider = ({ children }: { children: ReactNode }) => {
   const [landingSettings, setLandingSettings] = useState<LandingPageSettings>(defaultLandingSettings);
   const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(defaultPlatformSettings);
+  const [referralSettings, setReferralSettings] = useState<ReferralSettings>(DEFAULT_REFERRAL_SETTINGS);
+  const [cmsTelegramRaw, setCmsTelegramRaw] = useState<string>("");
+  const [cmsSupportEmail, setCmsSupportEmail] = useState<string>("support@kgfludo.com");
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -94,12 +119,22 @@ export const SettingsProvider = ({ children }: { children: ReactNode }) => {
 
     const landingRef = doc(db, "settings", "landing_page");
     const platformRef = doc(db, "settings", "platform");
-    
+    const referralRef = doc(db, "settings", "referrals");
+    const cmsRef = doc(db, "settings", "cms");
+
     const unsubscribeLanding = onSnapshot(landingRef, (docSnap) => {
       if (docSnap.exists()) {
-        setLandingSettings(docSnap.data() as LandingPageSettings);
+        const data = docSnap.data();
+        setLandingSettings({
+          heroHeadline: data.heroHeadline || defaultLandingSettings.heroHeadline,
+          heroSubhead: data.heroSubhead || defaultLandingSettings.heroSubhead,
+          activePlayers: data.activePlayers || defaultLandingSettings.activePlayers,
+          winnersTicker: Array.isArray(data.winnersTicker) && data.winnersTicker.length > 0
+            ? data.winnersTicker
+            : defaultLandingSettings.winnersTicker
+        });
       }
-    }, (error) => console.error(error));
+    }, (error) => console.error("Firestore landing settings error:", error));
 
     const unsubscribePlatform = onSnapshot(platformRef, (docSnap) => {
       if (docSnap.exists()) {
@@ -111,9 +146,45 @@ export const SettingsProvider = ({ children }: { children: ReactNode }) => {
       setLoading(false);
     });
 
+    const unsubscribeReferrals = onSnapshot(referralRef, (docSnap) => {
+      if (docSnap.exists()) {
+        const data = docSnap.data();
+        setReferralSettings({
+          enabled: data.enabled ?? DEFAULT_REFERRAL_SETTINGS.enabled,
+          commissionPercentage: typeof data.commissionPercentage === "number"
+            ? data.commissionPercentage
+            : DEFAULT_REFERRAL_SETTINGS.commissionPercentage,
+          minWithdrawal: typeof data.minWithdrawal === "number"
+            ? data.minWithdrawal
+            : DEFAULT_REFERRAL_SETTINGS.minWithdrawal,
+          maxBudget: data.maxBudget,
+          updatedAt: data.updatedAt || DEFAULT_REFERRAL_SETTINGS.updatedAt,
+          updatedBy: data.updatedBy,
+        });
+      }
+    }, (error) => {
+      console.warn("Firestore referral settings fetch error (Falling back to default):", error);
+    });
+
+    const unsubscribeCms = onSnapshot(cmsRef, (docSnap) => {
+      if (docSnap.exists()) {
+        const data = docSnap.data();
+        if (typeof data.telegramUrl === "string") {
+          setCmsTelegramRaw(data.telegramUrl);
+        }
+        if (typeof data.supportEmail === "string" && data.supportEmail.trim()) {
+          setCmsSupportEmail(data.supportEmail.trim());
+        }
+      }
+    }, (error) => {
+      console.warn("Firestore CMS settings fetch warning:", error);
+    });
+
     return () => {
       unsubscribeLanding();
       unsubscribePlatform();
+      unsubscribeReferrals();
+      unsubscribeCms();
     };
   }, []);
 
@@ -140,6 +211,7 @@ export const SettingsProvider = ({ children }: { children: ReactNode }) => {
       try {
         const settingsRef = doc(db, "settings", "platform");
         await setDoc(settingsRef, newSettings);
+        await setDoc(settingsRef, newSettings, { merge: true });
         toast.success("Platform settings saved to database!");
       } catch (error) {
         console.error("Error saving to Firebase:", error);
@@ -148,13 +220,23 @@ export const SettingsProvider = ({ children }: { children: ReactNode }) => {
     }
   };
 
+  const telegramSupportUrl = normalizeTelegramUrl(
+    platformSettings.supportTelegramUrl || cmsTelegramRaw || DEFAULT_TELEGRAM_SUPPORT_URL
+  );
+  const telegramHandle = getTelegramHandle(telegramSupportUrl);
+  const supportEmail = platformSettings.supportEmail || cmsSupportEmail || "support@kgfludo.com";
+
   return (
-    <SettingsContext.Provider value={{ 
-      landingSettings, 
-      updateLandingSettings, 
-      platformSettings, 
-      updatePlatformSettings, 
-      loading 
+    <SettingsContext.Provider value={{
+      landingSettings,
+      updateLandingSettings,
+      platformSettings,
+      updatePlatformSettings,
+      referralSettings,
+      telegramSupportUrl,
+      telegramHandle,
+      supportEmail,
+      loading
     }}>
       {children}
     </SettingsContext.Provider>

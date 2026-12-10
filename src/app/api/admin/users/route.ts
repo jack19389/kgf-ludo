@@ -43,45 +43,103 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Missing userId parameter' }, { status: 400 });
     }
 
-    // 1. Delete from Cloud Firestore users collection
+    // 1. Fetch user data from Firestore & Auth before deleting so we can clean up all mappings
     const userRef = adminDb.collection('users').doc(targetUserId);
     const userDoc = await userRef.get();
-    
-    if (userDoc.exists) {
-      await userRef.delete();
-    }
+    const userData = userDoc.exists ? userDoc.data() : null;
 
-    // 2. Delete from Firebase Authentication (if exists in Auth)
+    let authUser: any = null;
     try {
-      await adminAuth.deleteUser(targetUserId);
-    } catch (authErr: any) {
-      // If user was already deleted from Auth or user-not-found, ignore and proceed
-      if (authErr.code !== 'auth/user-not-found') {
-        console.warn('Firebase Auth user delete warning:', authErr);
+      authUser = await adminAuth.getUser(targetUserId);
+    } catch (e: any) {
+      if (e.code !== 'auth/user-not-found') {
+        console.warn('Firebase Auth user lookup warning:', e);
       }
     }
 
-    // 3. Clean up any WAITING public games created by this user
+    const email = userData?.email || authUser?.email;
+    const phone = userData?.phoneNumber || authUser?.phoneNumber;
+    const referralCode = userData?.referralCode;
+
+    const batch = adminDb.batch();
+
+    // 2. Delete user profile doc from 'users'
+    if (userDoc.exists) {
+      batch.delete(userRef);
+    }
+
+    // 3. Delete email mapping (by doc ID & by uid query)
+    if (email) {
+      batch.delete(adminDb.collection('emailMappings').doc(email.toLowerCase()));
+    }
+    const emailMappingsQuery = await adminDb.collection('emailMappings')
+      .where('uid', '==', targetUserId)
+      .get();
+    emailMappingsQuery.forEach((doc) => {
+      batch.delete(doc.ref);
+    });
+
+    // 4. Delete phone mapping (by doc ID & by uid query)
+    if (phone) {
+      batch.delete(adminDb.collection('phoneMappings').doc(phone));
+    }
+    const phoneMappingsQuery = await adminDb.collection('phoneMappings')
+      .where('uid', '==', targetUserId)
+      .get();
+    phoneMappingsQuery.forEach((doc) => {
+      batch.delete(doc.ref);
+    });
+
+    // 5. Delete referralCode mapping (by doc ID & by uid query)
+    if (referralCode) {
+      batch.delete(adminDb.collection('referralCodes').doc(referralCode));
+    }
+    const referralCodesQuery = await adminDb.collection('referralCodes')
+      .where('uid', '==', targetUserId)
+      .get();
+    referralCodesQuery.forEach((doc) => {
+      batch.delete(doc.ref);
+    });
+
+    // 6. Delete referral wallet doc
+    batch.delete(adminDb.collection('referralWallets').doc(targetUserId));
+
+    // 7. Delete referral relationship doc
+    batch.delete(adminDb.collection('referrals').doc(targetUserId));
+
+    // 8. Clean up any WAITING public games created by this user
     try {
       const publicGames = await adminDb.collection('publicGames')
         .where('creatorId', '==', targetUserId)
         .where('status', '==', 'WAITING')
         .get();
-      
-      const batch = adminDb.batch();
       publicGames.forEach((doc) => {
         batch.delete(doc.ref);
       });
-      await batch.commit();
     } catch (cleanupErr) {
       console.warn('Public games cleanup warning:', cleanupErr);
     }
 
-    // 4. Log admin audit
+    // Commit all Firestore deletes atomically
+    await batch.commit();
+
+    // 9. Delete from Firebase Authentication (if exists in Auth)
+    try {
+      await adminAuth.deleteUser(targetUserId);
+    } catch (authErr: any) {
+      if (authErr.code !== 'auth/user-not-found') {
+        console.warn('Firebase Auth user delete warning:', authErr);
+      }
+    }
+
+    // 10. Log admin audit
     try {
       await adminDb.collection('auditLogs').add({
         action: 'DELETE_USER',
         targetUserId,
+        deletedEmail: email || null,
+        deletedPhone: phone || null,
+        deletedReferralCode: referralCode || null,
         adminUserId,
         adminName: adminDoc.data()?.displayName || 'Admin',
         timestamp: Date.now()
@@ -92,7 +150,7 @@ export async function DELETE(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: `User ${targetUserId} permanently deleted from both Firestore and Authentication.`
+      message: `User ${targetUserId} permanently deleted from Firestore (users, emailMappings, phoneMappings, referralCodes, wallets) and Authentication.`
     });
   } catch (error: any) {
     console.error('Delete user error:', error);

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/admin';
 import { verifyRequestUser, UnauthorizedError } from '@/lib/auth/server';
 import { DEFAULT_FEE_CONFIG } from '@/lib/utils/fee';
+import { AUTO_SETTLE_MODES } from '@/lib/matches/constants';
 
 export async function GET(req: NextRequest) {
   try {
@@ -11,6 +12,9 @@ export async function GET(req: NextRequest) {
         success: true,
         settings: {
           feeConfig: DEFAULT_FEE_CONFIG,
+          resultVerification: {
+            autoSettleMode: AUTO_SETTLE_MODES.ADMIN_REVIEW,
+          },
           matchPricing: [
             { id: "tier-1", entryFee: 100, pool: 180, platformFee: 20 },
             { id: "tier-2", entryFee: 500, pool: 900, platformFee: 100 },
@@ -21,9 +25,16 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    const data = docSnap.data() || {};
     return NextResponse.json({
       success: true,
-      settings: docSnap.data()
+      settings: {
+        ...data,
+        resultVerification: {
+          autoSettleMode:
+            data.resultVerification?.autoSettleMode || AUTO_SETTLE_MODES.ADMIN_REVIEW,
+        },
+      },
     });
   } catch (error: any) {
     console.error('Error fetching admin settings:', error);

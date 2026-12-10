@@ -16,13 +16,28 @@ export async function GET(req: NextRequest) {
     if (!doc.exists) {
       return NextResponse.json({ 
         active: true, 
-        qrApiUrl: 'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=upi://pay?pa=admin@upi&pn=LudoAdmin&am={amount}&tr={orderId}', 
+        upiId: 'admin@upi',
+        payeeName: 'KGF LUDO',
+        qrImageUrl: '',
+        qrApiUrl: 'upi://pay?pa=admin@upi&pn=KGF%20LUDO&am={amount}&tr={orderId}&cu=INR', 
         version: 1, 
         history: [] 
       });
     }
 
-    return NextResponse.json(doc.data());
+    const data = doc.data()!;
+    return NextResponse.json({
+      active: data.active ?? true,
+      upiId: data.upiId || 'admin@upi',
+      payeeName: data.payeeName || 'KGF LUDO',
+      qrImageUrl: data.qrImageUrl || '',
+      rawQrData: data.rawQrData || '',
+      qrApiUrl: data.qrApiUrl || `upi://pay?pa=${data.upiId || 'admin@upi'}&pn=${encodeURIComponent(data.payeeName || 'KGF LUDO')}&am={amount}&tr={orderId}&cu=INR`,
+      version: data.version || 1,
+      updatedAt: data.updatedAt || null,
+      updatedBy: data.updatedBy || null,
+      history: data.history || []
+    });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
@@ -36,10 +51,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
     }
 
-    const { qrApiUrl } = await req.json();
-    if (!qrApiUrl || !qrApiUrl.includes('{amount}')) {
-      return NextResponse.json({ error: 'URL must contain {amount} placeholder' }, { status: 400 });
+    const body = await req.json();
+    const { qrImageUrl, upiId, payeeName, rawQrData, qrApiUrl: customQrApiUrl } = body;
+
+    const cleanUpiId = (upiId || '').trim();
+    const cleanPayee = (payeeName || 'KGF LUDO').trim();
+    const cleanQrImageUrl = (qrImageUrl || '').trim();
+
+    if (!cleanUpiId && !customQrApiUrl) {
+      return NextResponse.json({ error: 'UPI ID is required' }, { status: 400 });
     }
+
+    const qrApiUrl = customQrApiUrl || `upi://pay?pa=${cleanUpiId}&pn=${encodeURIComponent(cleanPayee)}&am={amount}&tr={orderId}&cu=INR`;
 
     const settingsRef = adminDb.collection('settings').doc('paymentConfig');
     
@@ -50,6 +73,10 @@ export async function POST(req: NextRequest) {
       if (!doc.exists) {
         transaction.set(settingsRef, {
           active: true,
+          upiId: cleanUpiId,
+          payeeName: cleanPayee,
+          qrImageUrl: cleanQrImageUrl,
+          rawQrData: rawQrData || '',
           qrApiUrl,
           version: 1,
           updatedAt: now,
@@ -59,15 +86,24 @@ export async function POST(req: NextRequest) {
       } else {
         const data = doc.data()!;
         
-        // If it's the exact same URL, do nothing
-        if (data.qrApiUrl === qrApiUrl) return;
+        // If unchanged, do nothing
+        if (
+          data.upiId === cleanUpiId && 
+          data.payeeName === cleanPayee && 
+          data.qrImageUrl === cleanQrImageUrl &&
+          data.qrApiUrl === qrApiUrl
+        ) {
+          return;
+        }
 
         const currentVersion = data.version || 1;
-        const currentUrl = data.qrApiUrl;
         
         const historyEntry = {
           version: currentVersion,
-          url: currentUrl,
+          upiId: data.upiId || '',
+          payeeName: data.payeeName || '',
+          qrImageUrl: data.qrImageUrl || '',
+          qrApiUrl: data.qrApiUrl || '',
           endedAt: now,
           updatedBy: data.updatedBy || 'system'
         };
@@ -75,6 +111,10 @@ export async function POST(req: NextRequest) {
         const newHistory = Array.isArray(data.history) ? [historyEntry, ...data.history] : [historyEntry];
 
         transaction.update(settingsRef, {
+          upiId: cleanUpiId,
+          payeeName: cleanPayee,
+          qrImageUrl: cleanQrImageUrl,
+          rawQrData: rawQrData || '',
           qrApiUrl,
           version: currentVersion + 1,
           updatedAt: now,
