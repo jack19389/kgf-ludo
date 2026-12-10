@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
-    const { uid: adminUserId } = await verifyAdminSession(req);
+    const { uid: adminUserId, userData: adminUserData } = await verifyAdminSession(req);
 
     const { searchParams } = new URL(req.url);
     const targetUserId = searchParams.get('userId');
@@ -132,7 +132,7 @@ export async function DELETE(req: NextRequest) {
         deletedPhone: phone || null,
         deletedReferralCode: referralCode || null,
         adminUserId,
-        adminName: adminDoc.data()?.displayName || 'Admin',
+        adminName: adminUserData?.displayName || 'Admin',
         timestamp: Date.now()
       });
     } catch (auditErr) {
