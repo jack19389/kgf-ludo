@@ -15,9 +15,29 @@ export const viewport: Viewport = {
   themeColor: "#0f0f13",
 };
 
+const siteUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://kgf-ludo.vercel.app").replace(/\/+$/, "");
+const googleVerification =
+  process.env.GOOGLE_SITE_VERIFICATION || process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION || undefined;
+
 export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl),
   title: "KGF Ludo - Premium Ludo Platform",
-  description: "Play Ludo, win real coins, and experience premium gaming.",
+  description: "Play Ludo Classic & 1 Kill / 1 Goti Ludo online on KGF Ludo, win real coins, and enjoy fast secure withdrawals.",
+  keywords: ["KGF Ludo", "Ludo Classic", "1 Kill Ludo", "1 Goti Ludo", "Online Ludo"],
+  openGraph: {
+    title: "KGF Ludo - Premium Ludo Platform",
+    description: "Play Ludo Classic & 1 Kill / 1 Goti Ludo online on KGF Ludo.",
+    url: siteUrl,
+    siteName: "KGF Ludo",
+    type: "website",
+  },
+  ...(googleVerification
+    ? {
+        verification: {
+          google: googleVerification,
+        },
+      }
+    : {}),
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
