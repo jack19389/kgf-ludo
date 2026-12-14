@@ -68,28 +68,59 @@ export default function TransactionHistory({ onDepositClick }: { onDepositClick?
   useEffect(() => {
     if (!user || !db) return;
 
+    let initCoins = true;
+    let initPayments = true;
+    let initWithdrawals = true;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleRefresh = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        fetchTransactions();
+      }, 250);
+    };
+
     const unsubCoins = onSnapshot(
       query(collection(db, "coinTransactions"), where("userId", "==", user.uid)),
-      () => fetchTransactions(),
+      () => {
+        if (initCoins) {
+          initCoins = false;
+          return;
+        }
+        scheduleRefresh();
+      },
       (error) => console.warn("Real-time coins subscription warning:", error)
     );
 
     const unsubPayments = onSnapshot(
       query(collection(db, "paymentRequests"), where("userId", "==", user.uid)),
-      () => fetchTransactions(),
+      () => {
+        if (initPayments) {
+          initPayments = false;
+          return;
+        }
+        scheduleRefresh();
+      },
       (error) => console.warn("Real-time payments subscription warning:", error)
     );
 
     const unsubWithdrawals = onSnapshot(
       query(collection(db, "withdrawRequests"), where("userId", "==", user.uid)),
-      () => fetchTransactions(),
+      () => {
+        if (initWithdrawals) {
+          initWithdrawals = false;
+          return;
+        }
+        scheduleRefresh();
+      },
       (error) => console.warn("Real-time withdrawals subscription warning:", error)
     );
 
-    const handleWalletUpdated = () => fetchTransactions();
+    const handleWalletUpdated = () => scheduleRefresh();
     window.addEventListener("wallet-updated", handleWalletUpdated);
 
     return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
       unsubCoins();
       unsubPayments();
       unsubWithdrawals();

@@ -1,5 +1,11 @@
 import { initializeApp, getApps, getApp, FirebaseApp } from "firebase/app";
-import { getAuth, Auth } from "firebase/auth";
+import {
+  getAuth,
+  initializeAuth,
+  indexedDBLocalPersistence,
+  browserLocalPersistence,
+  Auth,
+} from "firebase/auth";
 import { getFirestore, Firestore } from "firebase/firestore";
 import { getStorage, FirebaseStorage } from "firebase/storage";
 import { connectAuthEmulator } from "firebase/auth";
@@ -25,7 +31,19 @@ if (isConfigured) {
   };
 
   app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
-  auth = getAuth(app);
+  if (typeof window !== "undefined") {
+    try {
+      // Avoid loading external popup/redirect OAuth iframes (__/auth/iframe.js + gapi)
+      // because this app uses email/password and custom token auth only.
+      auth = initializeAuth(app, {
+        persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+      });
+    } catch {
+      auth = getAuth(app);
+    }
+  } else {
+    auth = getAuth(app);
+  }
   db = getFirestore(app);
   storage = getStorage(app);
 

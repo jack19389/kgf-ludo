@@ -2,13 +2,32 @@
 
 import { useAuth } from "@/providers/AuthProvider";
 import { useState, useEffect, Suspense } from "react";
+import dynamic from "next/dynamic";
 import { Wallet as WalletIcon, QrCode, History, IndianRupee, ShieldCheck, UploadCloud, CheckCircle, ArrowDownToLine, Plus, Clock, Copy, Check, Image as ImageIcon, FileText } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import toast from "react-hot-toast";
 import { motion, AnimatePresence } from "framer-motion";
-import { CldUploadWidget } from 'next-cloudinary';
-import TransactionHistory from "./components/TransactionHistory";
 import { isValidTenDigitPhone, sanitizePhoneInput } from "@/lib/utils/phone";
+
+const CldUploadWidget = dynamic(
+  () => import("next-cloudinary").then((mod) => mod.CldUploadWidget),
+  {
+    ssr: false,
+    loading: () => (
+      <span className="text-xs text-gray-400">Loading QR uploader...</span>
+    ),
+  }
+);
+
+const TransactionHistory = dynamic(() => import("./components/TransactionHistory"), {
+  loading: () => (
+    <div className="glass-card p-6 rounded-2xl border border-white/10 space-y-3 animate-pulse">
+      <div className="h-6 w-48 bg-white/10 rounded" />
+      <div className="h-14 w-full bg-white/5 rounded-xl" />
+      <div className="h-14 w-full bg-white/5 rounded-xl" />
+    </div>
+  ),
+});
 import {
   isValidUtr,
   MAX_DEPOSIT_AMOUNT,

@@ -11,11 +11,14 @@ export default function AdminRolesPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let cancelled = false;
+    let unsubscribe: () => void = () => {};
+
     import("@/lib/firebase/config").then(({ db }) => {
       import("firebase/firestore").then(({ collection, onSnapshot, query, where }) => {
-        if (!db) return;
+        if (cancelled || !db) return;
         const q = query(collection(db, "users"), where("role", "in", ["ADMIN", "SUPER_ADMIN", "FINANCE_ADMIN", "MODERATOR"]));
-        const unsubscribe = onSnapshot(q, (snapshot) => {
+        unsubscribe = onSnapshot(q, (snapshot) => {
           const fetched: any[] = [];
           snapshot.forEach((doc) => {
             fetched.push({ id: doc.id, ...doc.data() });
@@ -23,9 +26,13 @@ export default function AdminRolesPage() {
           setAdmins(fetched);
           setLoading(false);
         });
-        return () => unsubscribe();
       });
     });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, []);
 
   const [showModal, setShowModal] = useState(false);

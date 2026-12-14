@@ -42,13 +42,33 @@ export default function MyGamesSection({ gameMode: propGameMode }: { gameMode?: 
   const autoExpiredIdsRef = useRef<Set<string>>(new Set());
   const autoExpiredRoomMatchIdsRef = useRef<Set<string>>(new Set());
 
-  // Tick every 1s so creator countdown timers and expired WAITING games update accurately
+  const hasActiveCountdown = useMemo(() => {
+    const hasOpenGame = rawGames.some(
+      (g) =>
+        OPEN_PUBLIC_GAME_STATUSES.includes(g.status) &&
+        !g.joinedBy &&
+        Boolean(g.expiresAt)
+    );
+    const hasRoomCodeTimer = userMatches.some(
+      (m) =>
+        !m.roomCode &&
+        !m.settled &&
+        !FINALIZED_MATCH_STATUSES.includes(m.status) &&
+        (m.status === MATCH_STATUSES.WAITING_FOR_ROOM_CODE ||
+          m.status === MATCH_STATUSES.MATCH_READY)
+    );
+    return hasOpenGame || hasRoomCodeTimer;
+  }, [rawGames, userMatches]);
+
+  // Tick every 1s only while a listing expiration or room-code countdown timer is active
   useEffect(() => {
+    if (!hasActiveCountdown) return;
+    setCurrentTime(Date.now());
     const timer = setInterval(() => {
       setCurrentTime(Date.now());
     }, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [hasActiveCountdown]);
 
   useEffect(() => {
     if (!db || !profile?.uid) return;
@@ -336,11 +356,10 @@ export default function MyGamesSection({ gameMode: propGameMode }: { gameMode?: 
         </h3>
         {!loading && activeGames.length > 0 && (
           <span
-            className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${
-              isOneKill
-                ? "bg-[#191124] border-[#49305F] text-[#E0B3FF]"
-                : "bg-white/5 border-white/10 text-gray-300"
-            }`}
+            className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${isOneKill
+              ? "bg-[#191124] border-[#49305F] text-[#E0B3FF]"
+              : "bg-white/5 border-white/10 text-gray-300"
+              }`}
           >
             {activeGames.length} Active
           </span>
@@ -432,11 +451,10 @@ export default function MyGamesSection({ gameMode: propGameMode }: { gameMode?: 
                       const urgent = remainingSec <= 60;
                       return (
                         <div
-                          className={`mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-mono font-bold ${
-                            urgent
-                              ? "bg-red-500/15 border-red-500/40 text-red-300"
-                              : "bg-amber-500/15 border-amber-500/40 text-amber-300"
-                          }`}
+                          className={`mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-mono font-bold ${urgent
+                            ? "bg-red-500/15 border-red-500/40 text-red-300"
+                            : "bg-amber-500/15 border-amber-500/40 text-amber-300"
+                            }`}
                         >
                           <Clock size={12} className="animate-pulse shrink-0" />
                           <span>{`${mm}:${ss}`}</span>

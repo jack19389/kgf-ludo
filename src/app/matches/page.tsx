@@ -23,8 +23,9 @@ import {
   Flame,
 } from "lucide-react";
 import { useState, useEffect, useRef, useCallback } from "react";
+import dynamic from "next/dynamic";
 import { db } from "@/lib/firebase/config";
-import { collection, query, or, where, onSnapshot } from "firebase/firestore";
+import { collection, limit, onSnapshot, or, orderBy, query, where } from "firebase/firestore";
 import toast from "react-hot-toast";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -47,7 +48,10 @@ import {
 } from "@/lib/matches/constants";
 import MatchEvidencePanel from "@/components/MatchEvidencePanel";
 import OneKillWarningBox from "@/components/OneKillWarningBox";
-import ReportWrongModeModal from "@/components/ReportWrongModeModal";
+
+const ReportWrongModeModal = dynamic(() => import("@/components/ReportWrongModeModal"), {
+  ssr: false,
+});
 
 async function copyTextSafe(text: string): Promise<boolean> {
   try {
@@ -213,7 +217,7 @@ function WaitingRoomCodeCountdown({
   const deadlineAt =
     getRoomCodeDeadlineAt(match) ??
     Number(match.matchReadyAt || match.matchedAt || match.createdAt || Date.now()) +
-      ROOM_CODE_SUBMISSION_WINDOW_MS;
+    ROOM_CODE_SUBMISSION_WINDOW_MS;
 
   const [timeLeft, setTimeLeft] = useState<number>(() =>
     Math.max(0, Math.floor((deadlineAt - Date.now()) / 1000))
@@ -272,24 +276,21 @@ function WaitingRoomCodeCountdown({
 
   return (
     <div
-      className={`rounded-xl border p-3.5 space-y-2.5 ${
-        isUrgent
-          ? "bg-red-950/25 border-red-500/45"
-          : "bg-amber-950/20 border-amber-500/35"
-      }`}
+      className={`rounded-xl border p-3.5 space-y-2.5 ${isUrgent
+        ? "bg-red-950/25 border-red-500/45"
+        : "bg-amber-950/20 border-amber-500/35"
+        }`}
     >
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <Clock
             size={18}
-            className={`shrink-0 ${
-              isUrgent ? "text-red-400 animate-pulse" : "text-amber-300 animate-pulse"
-            }`}
+            className={`shrink-0 ${isUrgent ? "text-red-400 animate-pulse" : "text-amber-300 animate-pulse"
+              }`}
           />
           <span
-            className={`text-2xl font-mono font-black tracking-wider ${
-              isUrgent ? "text-red-400" : "text-amber-300"
-            }`}
+            className={`text-2xl font-mono font-black tracking-wider ${isUrgent ? "text-red-400" : "text-amber-300"
+              }`}
           >
             {isExpiring ? "00:00" : formattedTime}
           </span>
@@ -298,11 +299,10 @@ function WaitingRoomCodeCountdown({
 
       <div className="w-full bg-gray-800/80 h-1.5 rounded-full overflow-hidden">
         <div
-          className={`h-full transition-all duration-1000 ease-linear rounded-full ${
-            isUrgent
-              ? "bg-gradient-to-r from-red-500 via-rose-400 to-red-500"
-              : "bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500"
-          }`}
+          className={`h-full transition-all duration-1000 ease-linear rounded-full ${isUrgent
+            ? "bg-gradient-to-r from-red-500 via-rose-400 to-red-500"
+            : "bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500"
+            }`}
           style={{ width: `${progressPercent}%` }}
         />
       </div>
@@ -362,7 +362,9 @@ export default function MatchesPage() {
 
     const qCreator = query(
       collection(db, "publicGames"),
-      where("creatorId", "==", user.uid)
+      where("creatorId", "==", user.uid),
+      orderBy("createdAt", "desc"),
+      limit(50)
     );
 
     const unsubscribeGames = onSnapshot(qCreator, (snapshot) => {
@@ -732,26 +734,23 @@ export default function MatchesPage() {
         <div
           role="group"
           aria-label="Game mode match filter"
-          className={`grid grid-cols-2 sm:inline-flex w-full sm:w-auto p-1 rounded-xl border self-start sm:self-auto gap-1 ${
-            isOneKillMode
-              ? "bg-[#140E1D] border-[#49305F]"
-              : "bg-[#14141e] border-gray-800"
-          }`}
+          className={`grid grid-cols-2 sm:inline-flex w-full sm:w-auto p-1 rounded-xl border self-start sm:self-auto gap-1 ${isOneKillMode
+            ? "bg-[#140E1D] border-[#49305F]"
+            : "bg-[#14141e] border-gray-800"
+            }`}
         >
           <button
             type="button"
             onClick={() => setGameMode(GAME_MODES.CLASSIC)}
-            className={`px-3 sm:px-3.5 py-2.5 sm:py-2 min-h-[44px] rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 sm:gap-2 ${
-              !isOneKillMode
-                ? "bg-neon-cyan text-black shadow-[0_0_14px_rgba(0,245,212,0.3)]"
-                : "text-gray-300 hover:text-white"
-            }`}
+            className={`px-3 sm:px-3.5 py-2.5 sm:py-2 min-h-[44px] rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 sm:gap-2 ${!isOneKillMode
+              ? "bg-neon-cyan text-black shadow-[0_0_14px_rgba(0,245,212,0.3)]"
+              : "text-gray-300 hover:text-white"
+              }`}
           >
             <span className="truncate">Ludo Classic</span>
             <span
-              className={`px-1.5 py-0.5 rounded text-[11px] font-extrabold shrink-0 ${
-                !isOneKillMode ? "bg-black/20 text-black" : "bg-white/10 text-gray-300"
-              }`}
+              className={`px-1.5 py-0.5 rounded text-[11px] font-extrabold shrink-0 ${!isOneKillMode ? "bg-black/20 text-black" : "bg-white/10 text-gray-300"
+                }`}
             >
               {classicActiveMatches.length + classicHistoryMatches.length}
             </span>
@@ -759,18 +758,16 @@ export default function MatchesPage() {
           <button
             type="button"
             onClick={() => setGameMode(GAME_MODES.ONE_KILL)}
-            className={`px-3 sm:px-3.5 py-2.5 sm:py-2 min-h-[44px] rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 sm:gap-2 ${
-              isOneKillMode
-                ? "bg-gradient-to-r from-[#7E22CE] to-[#C026D3] text-white shadow-[0_0_16px_rgba(183,108,255,0.35)]"
-                : "text-[#E0B3FF] hover:text-white"
-            }`}
+            className={`px-3 sm:px-3.5 py-2.5 sm:py-2 min-h-[44px] rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 sm:gap-2 ${isOneKillMode
+              ? "bg-gradient-to-r from-[#7E22CE] to-[#C026D3] text-white shadow-[0_0_16px_rgba(183,108,255,0.35)]"
+              : "text-[#E0B3FF] hover:text-white"
+              }`}
           >
             <Flame size={14} className="shrink-0" />
             <span className="truncate">1 Kill / 1 Goti</span>
             <span
-              className={`px-1.5 py-0.5 rounded text-[11px] font-extrabold shrink-0 ${
-                isOneKillMode ? "bg-black/30 text-white" : "bg-[#191124] text-[#E0B3FF]"
-              }`}
+              className={`px-1.5 py-0.5 rounded text-[11px] font-extrabold shrink-0 ${isOneKillMode ? "bg-black/30 text-white" : "bg-[#191124] text-[#E0B3FF]"
+                }`}
             >
               {oneKillActiveMatches.length + oneKillHistoryMatches.length}
             </span>
@@ -1257,27 +1254,26 @@ export default function MatchesPage() {
                             Boolean(match.roomCode) &&
                             !isCreator &&
                             match.roomCodeSubmittedBy !== user?.uid && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setReportModalMatch({
-                                  matchId: match.matchId || match.id,
-                                  entryAmount: Number(match.entryAmount || 0),
-                                  roomCode: match.roomCode || null,
-                                  opponentName,
-                                  gameMode: match.gameMode,
-                                })
-                              }
-                              className={`w-full py-2.5 px-4 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-2 transition-colors ${
-                                matchIsOneKill
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setReportModalMatch({
+                                    matchId: match.matchId || match.id,
+                                    entryAmount: Number(match.entryAmount || 0),
+                                    roomCode: match.roomCode || null,
+                                    opponentName,
+                                    gameMode: match.gameMode,
+                                  })
+                                }
+                                className={`w-full py-2.5 px-4 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-2 transition-colors ${matchIsOneKill
                                   ? "bg-[#191124] hover:border-[#B76CFF] hover:shadow-[0_0_14px_rgba(183,108,255,0.22)] border-[#49305F] text-[#E0B3FF] hover:text-white"
                                   : "bg-amber-950/25 hover:bg-amber-950/40 hover:border-amber-400 border-amber-500/40 text-amber-300 hover:text-white"
-                              }`}
-                            >
-                              <AlertTriangle size={14} className={matchIsOneKill ? "text-[#B76CFF]" : "text-amber-400"} />
-                              REPORT WRONG GAME MODE
-                            </button>
-                          )}
+                                  }`}
+                              >
+                                <AlertTriangle size={14} className={matchIsOneKill ? "text-[#B76CFF]" : "text-amber-400"} />
+                                REPORT WRONG GAME MODE
+                              </button>
+                            )}
                         </motion.div>
                       )
                     )}
@@ -1379,21 +1375,20 @@ export default function MatchesPage() {
                                 ? `Admin Resolved (1 Kill Dispute) • Awarded 🪙 ${match.settlement === "REFUNDED"
                                   ? match.entryAmount
                                   : match.winnerPrize ??
-                                    calculateMatchFee(
-                                      Number(match.entryAmount || 0),
-                                      2,
-                                      platformSettings?.feeConfig
-                                    ).winnerPrize
+                                  calculateMatchFee(
+                                    Number(match.entryAmount || 0),
+                                    2,
+                                    platformSettings?.feeConfig
+                                  ).winnerPrize
                                 }`
                                 : won
-                                  ? `Won 🪙 ${
-                                      match.winnerPrize ??
-                                      calculateMatchFee(
-                                        Number(match.entryAmount || 0),
-                                        2,
-                                        platformSettings?.feeConfig
-                                      ).winnerPrize
-                                    }`
+                                  ? `Won 🪙 ${match.winnerPrize ??
+                                  calculateMatchFee(
+                                    Number(match.entryAmount || 0),
+                                    2,
+                                    platformSettings?.feeConfig
+                                  ).winnerPrize
+                                  }`
                                   : penaltyAppliedToMe
                                     ? `Forfeited 🪙 ${match.entryAmount} + ₹${match.oneKillPenaltyAmount || 0} Wrong Mode Penalty`
                                     : `Lost 🪙 ${match.entryAmount}`}

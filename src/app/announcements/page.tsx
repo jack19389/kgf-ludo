@@ -5,7 +5,7 @@ import { Megaphone, Calendar, AlertTriangle, UserCheck, CheckCheck } from "lucid
 import { useSettings } from "@/providers/SettingsProvider";
 import { useAuth } from "@/providers/AuthProvider";
 import { db } from "@/lib/firebase/config";
-import { collection, doc, onSnapshot, query, updateDoc, where, writeBatch } from "firebase/firestore";
+import { collection, doc, limit, onSnapshot, orderBy, query, updateDoc, where, writeBatch } from "firebase/firestore";
 import toast from "react-hot-toast";
 
 interface PersonalAnnouncement {
@@ -29,7 +29,9 @@ export default function AnnouncementsPage() {
 
     const q = query(
       collection(db, "notifications"),
-      where("userId", "==", user.uid)
+      where("userId", "==", user.uid),
+      orderBy("createdAt", "desc"),
+      limit(50)
     );
 
     const unsub = onSnapshot(
@@ -124,11 +126,10 @@ export default function AnnouncementsPage() {
               <div
                 key={item.id}
                 onClick={() => !item.read && void markPersonalRead(item.id)}
-                className={`glass-card p-5 sm:p-6 border-l-4 transition-all ${
-                  !item.read
-                    ? "border-l-neon-cyan border border-neon-cyan/40 bg-neon-cyan/5 shadow-[0_0_20px_rgba(0,245,212,0.1)]"
-                    : "border-l-neon-purple border border-gray-800/80 opacity-85"
-                }`}
+                className={`glass-card p-5 sm:p-6 border-l-4 transition-all ${!item.read
+                  ? "border-l-neon-cyan border border-neon-cyan/40 bg-neon-cyan/5 shadow-[0_0_20px_rgba(0,245,212,0.1)]"
+                  : "border-l-neon-purple border border-gray-800/80 opacity-85"
+                  }`}
               >
                 <div className="flex flex-wrap justify-between items-start gap-2 mb-2">
                   <div className="flex items-center gap-2 flex-wrap">

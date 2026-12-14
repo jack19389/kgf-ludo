@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { collection, onSnapshot, query, where } from "firebase/firestore";
+import { collection, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase/config";
 
 export function useUnreadNotifications(
@@ -18,7 +18,9 @@ export function useUnreadNotifications(
 
     const q = query(
       collection(db, "notifications"),
-      where("userId", "==", userId)
+      where("userId", "==", userId),
+      orderBy("createdAt", "desc"),
+      limit(50)
     );
 
     const unsub = onSnapshot(

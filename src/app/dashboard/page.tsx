@@ -3,17 +3,26 @@
 import { useAuth } from "@/providers/AuthProvider";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Plus, Minus, AlertCircle, Gamepad2, Gift, ChevronRight, Flame, Megaphone, X, Bell } from "lucide-react";
-import { AnimatePresence, motion } from "framer-motion";
 import { useSettings } from "@/providers/SettingsProvider";
 import { useGameMode } from "@/providers/GameModeProvider";
 import { useUnreadAnnouncements } from "@/lib/hooks/useUnreadNotifications";
 import { db } from "@/lib/firebase/config";
-import { collection, doc, onSnapshot, query, updateDoc, where } from "firebase/firestore";
+import { collection, doc, limit, onSnapshot, orderBy, query, updateDoc, where } from "firebase/firestore";
 import { GAME_MODES, OPEN_PUBLIC_GAME_STATUSES, isRecordInGameMode } from "@/lib/matches/constants";
-import LudoClassicSection from "./components/LudoClassicSection";
 import BrandLogo from "@/components/BrandLogo";
+
+const LudoClassicSection = dynamic(() => import("./components/LudoClassicSection"), {
+  loading: () => (
+    <div className="glass-card border-2 border-white/10 rounded-xl sm:rounded-2xl p-4 sm:p-6 space-y-4 animate-pulse">
+      <div className="h-10 w-48 bg-white/10 rounded-lg" />
+      <div className="h-28 w-full bg-white/5 rounded-xl" />
+      <div className="h-36 w-full bg-white/5 rounded-xl" />
+    </div>
+  ),
+});
 
 export default function Dashboard() {
   const { user, profile, loading } = useAuth();
@@ -84,7 +93,9 @@ export default function Dashboard() {
     }
     const q = query(
       collection(db, "notifications"),
-      where("userId", "==", user.uid)
+      where("userId", "==", user.uid),
+      orderBy("createdAt", "desc"),
+      limit(25)
     );
     const unsub = onSnapshot(
       q,
@@ -430,16 +441,14 @@ export default function Dashboard() {
 
       {/* Dedicated Mode Hub (Quick Play, Live Public Games & My Games shown together for active mode) */}
       <div ref={classicSectionRef}>
-        <AnimatePresence mode="wait">
-          {isLobbyOpen && (
-            <LudoClassicSection
-              key={gameMode}
-              gameMode={gameMode}
-              matchPrices={matchPrices}
-              onClose={() => setIsLobbyOpen(false)}
-            />
-          )}
-        </AnimatePresence>
+        {isLobbyOpen && (
+          <LudoClassicSection
+            key={gameMode}
+            gameMode={gameMode}
+            matchPrices={matchPrices}
+            onClose={() => setIsLobbyOpen(false)}
+          />
+        )}
       </div>
 
       {/* Refer a Friend Banner */}
@@ -449,10 +458,7 @@ export default function Dashboard() {
           className="block group"
           aria-label={`Get ${referralCommission}% Referral - Go to Referral Section`}
         >
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ delay: 0.3 }}
+          <div
             className={`bg-gradient-to-r rounded-2xl p-4 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 transition-all cursor-pointer active:scale-[0.99] ${isOneKillMode
               ? "from-[#140E1D] to-[#191124] border border-[#49305F] group-hover:border-[#B76CFF] shadow-[0_0_22px_rgba(183,108,255,0.16)]"
               : "from-neon-purple/20 to-neon-pink/20 border border-neon-pink/30 group-hover:border-neon-pink/60 shadow-[0_0_20px_rgba(236,72,153,0.1)] group-hover:shadow-[0_0_25px_rgba(236,72,153,0.25)]"
@@ -490,7 +496,7 @@ export default function Dashboard() {
                 className="group-hover:translate-x-0.5 transition-transform"
               />
             </span>
-          </motion.div>
+          </div>
         </Link>
       )}
     </div>

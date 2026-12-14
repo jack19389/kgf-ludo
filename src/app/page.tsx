@@ -1,13 +1,24 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import Login from "@/components/Login";
 import BrandLogo from "@/components/BrandLogo";
 import { Trophy, Zap, ShieldCheck, ChevronRight, X, Gamepad2, Flame, Swords, Send, ExternalLink } from "lucide-react";
+
+const Login = dynamic(() => import("@/components/Login"), {
+  ssr: false,
+  loading: () => (
+    <div className="glass-card p-8 rounded-2xl border border-white/10 text-center space-y-4">
+      <div className="w-24 h-16 rounded-xl bg-white/10 animate-pulse mx-auto" />
+      <div className="h-6 w-40 rounded bg-white/10 animate-pulse mx-auto" />
+      <div className="h-11 w-full rounded-lg bg-white/5 animate-pulse" />
+      <div className="h-11 w-full rounded-lg bg-white/5 animate-pulse" />
+    </div>
+  ),
+});
 import { useSettings } from "@/providers/SettingsProvider";
 import { useAuth } from "@/providers/AuthProvider";
 import { useGameMode } from "@/providers/GameModeProvider";
@@ -56,16 +67,16 @@ export default function Home() {
 
   return (
     <main className="min-h-dvh flex flex-col relative overflow-x-clip bg-[#0a0a0f]">
-      {/* Dynamic Background Glows */}
-      <motion.div
-        animate={{ scale: [1, 1.2, 1], opacity: [0.1, 0.2, 0.1] }}
-        transition={{ duration: 8, repeat: Infinity, ease: "easeInOut" }}
-        className="absolute top-[-20%] left-[-10%] w-[50vw] h-[50vw] bg-neon-purple rounded-full mix-blend-screen filter blur-[120px] pointer-events-none"
+      {/* Lightweight CSS Ambient Glows (GPU-friendly, zero JS animation overhead) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-32 -left-24 w-[420px] h-[420px] sm:w-[620px] sm:h-[620px] rounded-full opacity-20"
+        style={{ background: "radial-gradient(circle, rgba(157,78,221,0.55) 0%, rgba(157,78,221,0) 70%)" }}
       />
-      <motion.div
-        animate={{ scale: [1, 1.3, 1], opacity: [0.1, 0.2, 0.1] }}
-        transition={{ duration: 10, repeat: Infinity, ease: "easeInOut", delay: 2 }}
-        className="absolute bottom-[-20%] right-[-10%] w-[50vw] h-[50vw] bg-neon-pink rounded-full mix-blend-screen filter blur-[120px] pointer-events-none"
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-32 -right-24 w-[420px] h-[420px] sm:w-[620px] sm:h-[620px] rounded-full opacity-20"
+        style={{ background: "radial-gradient(circle, rgba(255,0,127,0.45) 0%, rgba(255,0,127,0) 70%)" }}
       />
 
       {/* Header */}
@@ -84,7 +95,7 @@ export default function Home() {
         </Link>
         <button
           onClick={() => (user ? router.push("/dashboard") : setShowLogin(true))}
-          className="px-5 sm:px-6 py-2 min-h-[44px] rounded-full border border-neon-purple/50 text-neon-purple text-sm sm:text-base font-bold hover:bg-neon-purple hover:text-white transition-all shadow-[0_0_15px_rgba(157,78,221,0.3)] shrink-0"
+          className="px-5 sm:px-6 py-2 min-h-[44px] rounded-full border border-purple-400/60 text-[#d8b4fe] text-sm sm:text-base font-bold hover:bg-neon-purple hover:text-white transition-colors shadow-[0_0_15px_rgba(157,78,221,0.3)] shrink-0"
         >
           {user ? "Dashboard" : "Login"}
         </button>
@@ -92,12 +103,7 @@ export default function Home() {
 
       {/* Hero Section */}
       <div className="flex-1 flex flex-col items-center justify-center text-center px-4 z-10 mt-6 md:mt-0">
-        <motion.div
-          initial={false}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, ease: "easeOut" }}
-          className="w-full max-w-4xl mx-auto"
-        >
+        <div className="w-full max-w-4xl mx-auto">
           <div className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-full bg-white/5 border border-white/10 mb-6 sm:mb-8 backdrop-blur-sm">
             <span className="relative flex h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
@@ -143,17 +149,15 @@ export default function Home() {
             </button>
           </div>
 
-          <motion.button
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
+          <button
             onClick={() => (user ? router.push("/dashboard") : setShowLogin(true))}
-            className="group relative inline-flex items-center justify-center gap-2.5 sm:gap-3 px-7 sm:px-8 py-3.5 sm:py-4 min-h-[48px] bg-gradient-to-r from-neon-purple to-neon-pink rounded-full text-white font-bold text-base sm:text-xl shadow-[0_0_30px_rgba(255,0,127,0.5)] overflow-hidden"
+            className="group relative inline-flex items-center justify-center gap-2.5 sm:gap-3 px-7 sm:px-8 py-3.5 sm:py-4 min-h-[48px] bg-gradient-to-r from-neon-purple to-neon-pink rounded-full text-white font-bold text-base sm:text-xl shadow-[0_0_30px_rgba(255,0,127,0.5)] overflow-hidden hover:scale-[1.03] active:scale-[0.97] transition-transform"
           >
             <span className="relative z-10">Start Playing Now</span>
             <ChevronRight className="relative z-10 group-hover:translate-x-1 transition-transform" />
             <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-out" />
-          </motion.button>
-        </motion.div>
+          </button>
+        </div>
       </div>
 
       {/* Live Winners Ticker */}
@@ -163,18 +167,12 @@ export default function Home() {
         <div className="flex justify-center items-center gap-2.5 sm:gap-4">
           <Trophy className="text-yellow-500 shrink-0" size={18} />
           {winners.length > 0 && (
-            <AnimatePresence mode="wait">
-              <motion.p
-                key={tickerIndex}
-                initial={{ y: 20, opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
-                exit={{ y: -20, opacity: 0 }}
-                transition={{ duration: 0.3 }}
-                className="text-neon-cyan text-xs sm:text-sm font-bold tracking-wide text-center"
-              >
-                🎉 {winners[tickerIndex]}
-              </motion.p>
-            </AnimatePresence>
+            <p
+              key={tickerIndex}
+              className="text-neon-cyan text-xs sm:text-sm font-bold tracking-wide text-center animate-in fade-in duration-300"
+            >
+              🎉 {winners[tickerIndex]}
+            </p>
           )}
         </div>
       </div>
@@ -182,9 +180,9 @@ export default function Home() {
       {/* Game Arena Modes Preview */}
       <div className="z-10 pt-12 sm:pt-20 px-4 max-w-5xl mx-auto w-full">
         <div className="text-center mb-8 sm:mb-10">
-          <h3 className="text-2xl sm:text-3xl font-bold mb-2 sm:mb-4 flex items-center justify-center gap-2.5 sm:gap-3">
+          <h2 className="text-2xl sm:text-3xl font-bold mb-2 sm:mb-4 flex items-center justify-center gap-2.5 sm:gap-3">
             <Gamepad2 className="text-neon-cyan shrink-0" size={28} /> Game Arena Modes
-          </h3>
+          </h2>
           <p className="text-sm sm:text-base text-gray-400">Choose your favorite way to play and win.</p>
         </div>
         <div className="grid md:grid-cols-2 gap-6">
@@ -203,9 +201,17 @@ export default function Home() {
           >
             <div className="absolute top-0 right-0 bg-neon-cyan text-black text-xs font-bold px-3 py-1 rounded-bl-lg z-10">ACTIVE</div>
             <div className="relative w-full h-48 mb-4 rounded-xl overflow-hidden border border-white/10">
-              <Image src="/images/ludo_classic.jpg" alt="Ludo Classic" fill sizes="(max-width: 768px) 100vw, 50vw" className="object-cover group-hover:scale-105 transition-transform duration-500" />
+              <Image
+                src="/images/ludo_classic.webp"
+                alt="Ludo Classic"
+                fill
+                priority
+                fetchPriority="high"
+                sizes="(max-width: 768px) calc(100vw - 4.5rem), 460px"
+                className="object-cover group-hover:scale-105 transition-transform duration-500"
+              />
             </div>
-            <h4 className="text-xl sm:text-2xl font-bold text-white mt-1">Ludo Classic</h4>
+            <h3 className="text-xl sm:text-2xl font-bold text-white mt-1">Ludo Classic</h3>
             <p className="text-sm sm:text-base text-gray-400 mt-2">Play the original 4-token strategic Ludo battle</p>
             <div className="flex flex-wrap items-center justify-center gap-2 mt-4">
               <span className="px-2.5 py-1 rounded-full bg-neon-cyan/10 border border-neon-cyan/30 text-neon-cyan text-xs font-semibold">4 Tokens</span>
@@ -235,14 +241,20 @@ export default function Home() {
               LIVE • 1 KILL
             </div>
             <div className="relative w-full h-48 mb-4 rounded-xl overflow-hidden border border-[#49305F]">
-              <Image src="/images/one_goti.jpg" alt="1 Goti Ludo (1 Kill)" fill sizes="(max-width: 768px) 100vw, 50vw" className="object-cover group-hover:scale-105 transition-transform duration-500" />
+              <Image
+                src="/images/one_goti.webp"
+                alt="1 Goti Ludo (1 Kill)"
+                fill
+                sizes="(max-width: 768px) calc(100vw - 4.5rem), 460px"
+                className="object-cover group-hover:scale-105 transition-transform duration-500"
+              />
             </div>
-            <h4 className="text-xl sm:text-2xl font-bold text-white mt-1 flex items-center justify-center gap-2">
+            <h3 className="text-xl sm:text-2xl font-bold text-white mt-1 flex items-center justify-center gap-2">
               <span>1 Goti Ludo</span>
               <span className="text-xs px-2 py-0.5 rounded-full bg-[#191124] border border-[#49305F] text-[#E0B3FF] font-bold">
                 1 Kill
               </span>
-            </h4>
+            </h3>
             <p className="text-sm sm:text-base text-[#A7A0B2] mt-2">First kill wins instantly — fast-paced single-token action</p>
             <div className="flex flex-wrap items-center justify-center gap-2 mt-4">
               <span className="px-2.5 py-1 rounded-full bg-[#191124] border border-[#49305F] text-[#E0B3FF] text-xs font-semibold">1 Token</span>
@@ -264,7 +276,7 @@ export default function Home() {
                 <Swords size={18} />
               </div>
               <div className="text-left">
-                <h4 className="text-base sm:text-lg font-bold text-white">Why Players Love 1 Goti / 1 Kill Ludo</h4>
+                <h3 className="text-base sm:text-lg font-bold text-white">Why Players Love 1 Goti / 1 Kill Ludo</h3>
                 <p className="text-xs sm:text-sm text-[#A7A0B2]">Dedicated arena with strict mode separation & fair-play protection</p>
               </div>
             </div>
@@ -296,7 +308,7 @@ export default function Home() {
       {/* How It Works */}
       <div className="z-10 py-12 sm:py-20 px-4 max-w-6xl mx-auto w-full">
         <div className="text-center mb-10 sm:mb-16">
-          <h3 className="text-2xl sm:text-3xl font-bold mb-2 sm:mb-4">How It Works</h3>
+          <h2 className="text-2xl sm:text-3xl font-bold mb-2 sm:mb-4">How It Works</h2>
           <p className="text-sm sm:text-base text-gray-400">Three simple steps to start winning.</p>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-8">
@@ -305,20 +317,16 @@ export default function Home() {
             { icon: ShieldCheck, title: "Play Match", desc: "Get a room code for Classic or 1 Goti (1 Kill) and play on the official LudoKing app." },
             { icon: Trophy, title: "Win & Withdraw", desc: "Update your result and withdraw winnings instantly to your bank." }
           ].map((feature, i) => (
-            <motion.div
+            <div
               key={i}
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ delay: i * 0.2 }}
               className="glass-card p-6 sm:p-8 rounded-2xl text-center neon-border hover:-translate-y-2 transition-transform duration-300"
             >
               <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mx-auto mb-5 sm:mb-6 shadow-[0_0_15px_rgba(255,255,255,0.05)]">
                 <feature.icon size={28} className={i === 0 ? "text-neon-cyan" : i === 1 ? "text-neon-purple" : "text-neon-pink"} />
               </div>
-              <h4 className="text-lg sm:text-xl font-bold mb-2 sm:mb-3">{feature.title}</h4>
+              <h3 className="text-lg sm:text-xl font-bold mb-2 sm:mb-3">{feature.title}</h3>
               <p className="text-sm sm:text-base text-gray-400 leading-relaxed">{feature.desc}</p>
-            </motion.div>
+            </div>
           ))}
         </div>
       </div>
@@ -331,7 +339,7 @@ export default function Home() {
               <Send size={21} />
             </div>
             <div>
-              <h4 className="text-lg sm:text-xl font-bold text-white">Need Help? Contact Support on Telegram</h4>
+              <h3 className="text-lg sm:text-xl font-bold text-white">Need Help? Contact Support on Telegram</h3>
               <p className="text-xs sm:text-sm text-gray-300 mt-1 leading-relaxed">
                 Message our Admin team directly on Telegram ({telegramHandle}) for instant support on matches, deposits, or withdrawals.
               </p>
@@ -342,7 +350,7 @@ export default function Home() {
               href={telegramSupportUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] rounded-xl bg-[#229ED9] hover:bg-[#1d8ec4] text-white text-sm font-bold shadow-[0_0_18px_rgba(34,158,217,0.35)] transition-colors whitespace-nowrap"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-sm font-bold shadow-[0_0_18px_rgba(2,132,199,0.35)] transition-colors whitespace-nowrap"
             >
               <Send size={15} /> Telegram Support <ExternalLink size={14} />
             </a>
@@ -357,7 +365,7 @@ export default function Home() {
       </div>
 
       {/* Footer */}
-      <footer className="z-10 border-t border-gray-800 bg-[#0f0f13] px-4 pt-8 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] text-center text-gray-500 text-xs sm:text-sm">
+      <footer className="z-10 border-t border-gray-800 bg-[#0f0f13] px-4 pt-8 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] text-center text-gray-400 text-xs sm:text-sm">
         <div className="flex justify-center mb-4">
           <Link href="/" aria-label="KGF Ludo" className="inline-flex rounded-xl">
             <BrandLogo
@@ -375,7 +383,7 @@ export default function Home() {
             href={telegramSupportUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 text-[#38bdf8] hover:text-white transition-colors font-bold py-1"
+            className="inline-flex items-center gap-1.5 text-sky-300 hover:text-white transition-colors font-bold py-1"
           >
             <Send size={13} /> Chat on Telegram
           </a>
@@ -384,33 +392,23 @@ export default function Home() {
       </footer>
 
       {/* Login Modal */}
-      <AnimatePresence>
-        {showLogin && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] bg-black/80 backdrop-blur-sm overflow-y-auto"
-          >
-            <motion.div
-              initial={{ scale: 0.9, y: 20 }}
-              animate={{ scale: 1, y: 0 }}
-              exit={{ scale: 0.9, y: 20 }}
-              className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl"
+      {showLogin && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] bg-black/80 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200"
+        >
+          <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl">
+            <button
+              type="button"
+              onClick={() => setShowLogin(false)}
+              aria-label="Close login modal"
+              className="absolute top-3 right-3 z-20 min-w-[44px] min-h-[44px] flex items-center justify-center text-white hover:text-neon-pink transition-colors bg-white/10 hover:bg-white/20 p-2 rounded-full"
             >
-              <button
-                type="button"
-                onClick={() => setShowLogin(false)}
-                aria-label="Close login modal"
-                className="absolute top-3 right-3 z-20 min-w-[44px] min-h-[44px] flex items-center justify-center text-white hover:text-neon-pink transition-colors bg-white/10 hover:bg-white/20 p-2 rounded-full"
-              >
-                <X size={20} />
-              </button>
-              <Login />
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+              <X size={20} />
+            </button>
+            <Login />
+          </div>
+        </div>
+      )}
     </main>
   );
 }

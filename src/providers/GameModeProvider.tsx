@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { GAME_MODES, GameMode, isValidGameMode, normalizeGameMode } from '@/lib/matches/constants';
 
 interface GameModeContextValue {
@@ -73,18 +73,21 @@ export function GameModeProvider({ children }: { children: React.ReactNode }) {
 
   const isOneKillMode = gameMode === GAME_MODES.ONE_KILL;
 
+  const contextValue = useMemo(
+    () => ({
+      gameMode,
+      setGameMode,
+      isOneKillMode,
+      isClassicMode: !isOneKillMode,
+      themeClass: isOneKillMode
+        ? 'ludo-1kill-theme ludo-one-kill-theme'
+        : 'ludo-classic-theme',
+    }),
+    [gameMode, setGameMode, isOneKillMode]
+  );
+
   return (
-    <GameModeContext.Provider
-      value={{
-        gameMode,
-        setGameMode,
-        isOneKillMode,
-        isClassicMode: !isOneKillMode,
-        themeClass: isOneKillMode
-          ? 'ludo-1kill-theme ludo-one-kill-theme'
-          : 'ludo-classic-theme',
-      }}
-    >
+    <GameModeContext.Provider value={contextValue}>
       {children}
     </GameModeContext.Provider>
   );

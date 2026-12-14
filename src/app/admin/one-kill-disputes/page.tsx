@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { collection, onSnapshot } from "firebase/firestore";
+import { collection, limit, onSnapshot, orderBy, query } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase/config";
 import toast from "react-hot-toast";
 import {
@@ -115,13 +115,16 @@ export default function AdminOneKillDisputesPage() {
       }
     );
 
-    const unsubMatches = onSnapshot(collection(db, "matches"), (snap) => {
-      const mMap: Record<string, any> = {};
-      snap.forEach((doc) => {
-        mMap[doc.id] = { id: doc.id, ...doc.data() };
-      });
-      setMatchesMap(mMap);
-    });
+    const unsubMatches = onSnapshot(
+      query(collection(db, "matches"), orderBy("createdAt", "desc"), limit(300)),
+      (snap) => {
+        const mMap: Record<string, any> = {};
+        snap.forEach((doc) => {
+          mMap[doc.id] = { id: doc.id, ...doc.data() };
+        });
+        setMatchesMap(mMap);
+      }
+    );
 
     const unsubUsers = onSnapshot(collection(db, "users"), (snap) => {
       const uMap: Record<string, any> = {};
@@ -131,7 +134,9 @@ export default function AdminOneKillDisputesPage() {
       setUsersMap(uMap);
     });
 
-    const unsubTx = onSnapshot(collection(db, "coinTransactions"), (snap) => {
+    const unsubTx = onSnapshot(
+      query(collection(db, "coinTransactions"), orderBy("createdAt", "desc"), limit(300)),
+      (snap) => {
       const map: Record<string, any[]> = {};
       snap.forEach((doc) => {
         const d = doc.data();

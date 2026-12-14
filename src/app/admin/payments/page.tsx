@@ -22,27 +22,37 @@ export default function AdminPaymentsPage() {
   const [previewScreenshotUrl, setPreviewScreenshotUrl] = useState<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
+    let unsubscribe: () => void = () => { };
+
     import("@/lib/firebase/config").then(({ db }) => {
       import("firebase/firestore").then(({ collection, onSnapshot }) => {
-        if (!db) return;
-        const unsubscribe = onSnapshot(collection(db, "users"), (snapshot) => {
+        if (cancelled || !db) return;
+        unsubscribe = onSnapshot(collection(db, "users"), (snapshot) => {
           const map: Record<string, any> = {};
           snapshot.forEach((doc) => {
             map[doc.id] = doc.data();
           });
           setUsersMap(map);
         });
-        return () => unsubscribe();
       });
     });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    let unsubscribe: () => void = () => { };
+
     import("@/lib/firebase/config").then(({ db }) => {
-      import("firebase/firestore").then(({ collection, onSnapshot, query, orderBy }) => {
-        if (!db) return;
-        const q = query(collection(db, "paymentRequests"), orderBy("createdAt", "desc"));
-        const unsubscribe = onSnapshot(q, (snapshot) => {
+      import("firebase/firestore").then(({ collection, limit, onSnapshot, orderBy, query }) => {
+        if (cancelled || !db) return;
+        const q = query(collection(db, "paymentRequests"), orderBy("createdAt", "desc"), limit(250));
+        unsubscribe = onSnapshot(q, (snapshot) => {
           const reqs: any[] = [];
           snapshot.forEach((doc) => {
             reqs.push({ id: doc.id, ...doc.data() });
@@ -54,9 +64,13 @@ export default function AdminPaymentsPage() {
           toast.error(`Database Error: ${error.message}`);
           setLoading(false);
         });
-        return () => unsubscribe();
       });
     });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, []);
 
   const submitAction = async (
@@ -112,13 +126,13 @@ export default function AdminPaymentsPage() {
     const currentName = usersMap[p.userId]?.displayName || p.userName;
     const currentPhone = usersMap[p.userId]?.phoneNumber || usersMap[p.userId]?.phone || p.userPhone;
 
-    const matchesSearch = 
+    const matchesSearch =
       p.orderId.toLowerCase().includes(search.toLowerCase()) ||
       currentName?.toLowerCase().includes(search.toLowerCase()) ||
       currentPhone?.toLowerCase().includes(search.toLowerCase()) ||
       (p.upiId && p.upiId.toLowerCase().includes(search.toLowerCase())) ||
       (p.utr && p.utr.toLowerCase().includes(search.toLowerCase()));
-      
+
     if (!matchesSearch) return false;
     if (filter !== "ALL" && p.status !== filter) return false;
     return true;
@@ -137,7 +151,7 @@ export default function AdminPaymentsPage() {
       <header className="mb-6 sm:mb-8 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl sm:text-3xl font-bold text-white flex items-center gap-2.5 sm:gap-3">
-            <CreditCard className="text-neon-purple shrink-0" size={28} /> 
+            <CreditCard className="text-neon-purple shrink-0" size={28} />
             <span>PAYMENT VERIFICATION</span>
           </h2>
           <p className="text-sm sm:text-base text-gray-400 mt-1">Review UTRs/screenshots, verify deposits, and undo mistakes.</p>
@@ -147,9 +161,9 @@ export default function AdminPaymentsPage() {
         </div>
         <div className="relative w-full lg:w-auto">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-          <input 
-            type="text" 
-            placeholder="Search Name, UTR, Order..." 
+          <input
+            type="text"
+            placeholder="Search Name, UTR, Order..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="bg-[#14141e] border border-gray-800 text-white pl-10 pr-4 py-2.5 sm:py-2 rounded-lg focus:outline-none focus:border-neon-purple focus:ring-1 focus:ring-neon-purple w-full sm:w-72 text-sm"
@@ -242,11 +256,10 @@ export default function AdminPaymentsPage() {
                   <td className="px-6 py-4">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span
-                        className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
-                          p.depositMethod === 'UPI_ID_MANUAL' || Number(p.requestedCoins || 0) > QR_DEPOSIT_MAX_AMOUNT
-                            ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
-                            : "bg-cyan-500/15 text-neon-cyan border-cyan-500/40"
-                        }`}
+                        className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full border ${p.depositMethod === 'UPI_ID_MANUAL' || Number(p.requestedCoins || 0) > QR_DEPOSIT_MAX_AMOUNT
+                          ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
+                          : "bg-cyan-500/15 text-neon-cyan border-cyan-500/40"
+                          }`}
                       >
                         {p.depositMethod === 'UPI_ID_MANUAL' || Number(p.requestedCoins || 0) > QR_DEPOSIT_MAX_AMOUNT
                           ? "UPI ID (> ₹2,000)"
@@ -310,24 +323,24 @@ export default function AdminPaymentsPage() {
                     )}
                   </td>
                   <td className="px-6 py-4">
-                    {p.status === 'PENDING' && <span className="px-2 py-1 bg-gray-800 text-gray-400 rounded text-xs font-bold flex items-center gap-1 w-max"><Clock size={12}/> Pending</span>}
-                    {p.status === 'AWAITING_ADMIN' && <span className="px-2 py-1 bg-yellow-500/10 text-yellow-500 rounded text-xs font-bold flex items-center gap-1 w-max"><Clock size={12}/> Awaiting Admin</span>}
-                    {p.status === 'VERIFIED' && <span className="px-2 py-1 bg-green-500/10 text-green-400 rounded text-xs font-bold flex items-center gap-1 w-max"><CheckCircle size={12}/> Verified</span>}
-                    {p.status === 'REJECTED' && <span className="px-2 py-1 bg-red-500/10 text-red-500 rounded text-xs font-bold flex items-center gap-1 w-max"><XCircle size={12}/> Rejected</span>}
-                    {p.status === 'CANCELLED' && <span className="px-2 py-1 bg-gray-500/10 text-gray-500 rounded text-xs font-bold flex items-center gap-1 w-max"><XCircle size={12}/> Cancelled</span>}
+                    {p.status === 'PENDING' && <span className="px-2 py-1 bg-gray-800 text-gray-400 rounded text-xs font-bold flex items-center gap-1 w-max"><Clock size={12} /> Pending</span>}
+                    {p.status === 'AWAITING_ADMIN' && <span className="px-2 py-1 bg-yellow-500/10 text-yellow-500 rounded text-xs font-bold flex items-center gap-1 w-max"><Clock size={12} /> Awaiting Admin</span>}
+                    {p.status === 'VERIFIED' && <span className="px-2 py-1 bg-green-500/10 text-green-400 rounded text-xs font-bold flex items-center gap-1 w-max"><CheckCircle size={12} /> Verified</span>}
+                    {p.status === 'REJECTED' && <span className="px-2 py-1 bg-red-500/10 text-red-500 rounded text-xs font-bold flex items-center gap-1 w-max"><XCircle size={12} /> Rejected</span>}
+                    {p.status === 'CANCELLED' && <span className="px-2 py-1 bg-gray-500/10 text-gray-500 rounded text-xs font-bold flex items-center gap-1 w-max"><XCircle size={12} /> Cancelled</span>}
                   </td>
                   <td className="px-6 py-4 text-right">
                     <div className="flex justify-end gap-2 flex-wrap w-max ml-auto">
                       {(p.status === 'PENDING' || p.status === 'AWAITING_ADMIN') && (
                         <>
-                          <button 
+                          <button
                             disabled={actionLoading === p.orderId}
                             onClick={() => handleAction("VERIFY", p)}
                             className="px-3 py-1.5 bg-green-500 text-white hover:bg-green-600 rounded text-xs font-bold transition-colors disabled:opacity-50 shadow-[0_0_10px_rgba(34,197,94,0.3)]"
                           >
                             APPROVE
                           </button>
-                          <button 
+                          <button
                             disabled={actionLoading === p.orderId}
                             onClick={() => handleAction("REJECT", p)}
                             className="px-3 py-1.5 bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white rounded text-xs font-bold transition-colors disabled:opacity-50"
@@ -337,7 +350,7 @@ export default function AdminPaymentsPage() {
                         </>
                       )}
                       {p.undoAvailable && (
-                        <button 
+                        <button
                           disabled={actionLoading === p.orderId}
                           onClick={() => handleAction("UNDO", p)}
                           className="px-3 py-1.5 bg-gray-800 text-gray-300 hover:bg-gray-700 hover:text-white border border-gray-600 rounded text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1"

@@ -58,10 +58,10 @@ export const metadata: Metadata = {
   manifest: "/manifest.webmanifest",
   ...(googleVerification
     ? {
-        verification: {
-          google: googleVerification,
-        },
-      }
+      verification: {
+        google: googleVerification,
+      },
+    }
     : {}),
   appleWebApp: {
     capable: true,
@@ -71,7 +71,7 @@ export const metadata: Metadata = {
 };
 
 import MaintenanceGuard from "@/components/MaintenanceGuard";
-import LiveMatchWatcher from "@/components/LiveMatchWatcher";
+import AuthenticatedMatchWatcher from "@/components/AuthenticatedMatchWatcher";
 import SingleToastLimiter from "@/components/SingleToastLimiter";
 
 const WEBSITE_JSON_LD = JSON.stringify({
@@ -131,7 +131,7 @@ export default function RootLayout({
         <AuthProvider>
           <SettingsProvider>
             <GameModeProvider>
-              <LiveMatchWatcher />
+              <AuthenticatedMatchWatcher />
               <MaintenanceGuard>
                 {children}
               </MaintenanceGuard>

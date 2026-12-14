@@ -46,13 +46,14 @@ export default function PublicGamesLobby({
   const [showCreateGame, setShowCreateGame] = useState(false);
   const [currentTime, setCurrentTime] = useState<number>(() => Date.now());
 
-  // Periodically refresh current time to auto-expire stale games
+  // Periodically refresh current time only while open listings exist
   useEffect(() => {
+    if (games.length === 0) return;
     const timer = setInterval(() => {
       setCurrentTime(Date.now());
     }, 5000);
     return () => clearInterval(timer);
-  }, []);
+  }, [games.length]);
 
   // Listen to open/waiting public games in real-time from Firestore
   useEffect(() => {
@@ -197,7 +198,7 @@ export default function PublicGamesLobby({
         try {
           if (data.matchId) window.sessionStorage.setItem(`kgf_redirected_match_${data.matchId}`, "true");
           window.sessionStorage.setItem(`kgf_redirected_game_${gameId}`, "true");
-        } catch {}
+        } catch { }
       }
       toast.success(
         data.roomCodeReady

@@ -28,13 +28,17 @@ export default function AdminMatchesPage() {
   const [assigningId, setAssigningId] = useState<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
+    let unsubUsers: () => void = () => {};
+    let unsubMatches: () => void = () => {};
+
     // Import dynamically so it doesn't break SSR
     import("@/lib/firebase/config").then(({ db }) => {
-      import("firebase/firestore").then(({ collection, onSnapshot, query, orderBy }) => {
-        if (!db) return;
+      import("firebase/firestore").then(({ collection, limit, onSnapshot, orderBy, query }) => {
+        if (cancelled || !db) return;
 
         // 1. Listen to users collection to map player UIDs to readable names & phones
-        const unsubUsers = onSnapshot(collection(db, "users"), (snapshot) => {
+        unsubUsers = onSnapshot(collection(db, "users"), (snapshot) => {
           const map: Record<string, any> = {};
           snapshot.forEach((doc) => {
             map[doc.id] = doc.data();
@@ -44,9 +48,9 @@ export default function AdminMatchesPage() {
           console.warn("Users snapshot warning in matches admin:", error);
         });
 
-        // 2. Listen to matches collection
-        const q = query(collection(db, "matches"), orderBy("createdAt", "desc"));
-        const unsubMatches = onSnapshot(q, (snapshot) => {
+        // 2. Listen to recent matches collection
+        const q = query(collection(db, "matches"), orderBy("createdAt", "desc"), limit(250));
+        unsubMatches = onSnapshot(q, (snapshot) => {
           const matchData: any[] = [];
           snapshot.forEach((doc) => {
             matchData.push({ id: doc.id, ...doc.data() });
@@ -58,13 +62,14 @@ export default function AdminMatchesPage() {
           toast.error(`Matches DB Error: ${error.message}`);
           setLoading(false);
         });
-
-        return () => {
-          unsubUsers();
-          unsubMatches();
-        };
       });
     });
+
+    return () => {
+      cancelled = true;
+      unsubUsers();
+      unsubMatches();
+    };
   }, []);
 
   const handleAction = async (action: string, id: string) => {

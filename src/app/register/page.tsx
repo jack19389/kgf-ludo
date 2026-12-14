@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import Login from "@/components/Login";
 import BrandLogo from "@/components/BrandLogo";
-import { motion } from "framer-motion";
 
 function RegisterContent() {
   const router = useRouter();
@@ -20,16 +19,16 @@ function RegisterContent() {
 
   return (
     <main className="min-h-dvh flex items-center justify-center px-3.5 py-6 pt-[max(1.5rem,env(safe-area-inset-top,0px))] pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] bg-[#0a0a0f] relative overflow-x-clip">
-      {/* Dynamic Background Glows */}
-      <motion.div
-        animate={{ scale: [1, 1.2, 1], opacity: [0.1, 0.2, 0.1] }}
-        transition={{ duration: 8, repeat: Infinity, ease: "easeInOut" }}
-        className="absolute top-[-20%] left-[-10%] w-[50vw] h-[50vw] bg-neon-purple rounded-full mix-blend-screen filter blur-[120px] pointer-events-none"
+      {/* Lightweight CSS Ambient Glows */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-28 -left-24 w-[420px] h-[420px] rounded-full opacity-20"
+        style={{ background: "radial-gradient(circle, rgba(157,78,221,0.55) 0%, rgba(157,78,221,0) 70%)" }}
       />
-      <motion.div
-        animate={{ scale: [1, 1.3, 1], opacity: [0.1, 0.2, 0.1] }}
-        transition={{ duration: 10, repeat: Infinity, ease: "easeInOut", delay: 2 }}
-        className="absolute bottom-[-20%] right-[-10%] w-[50vw] h-[50vw] bg-neon-pink rounded-full mix-blend-screen filter blur-[120px] pointer-events-none"
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-28 -right-24 w-[420px] h-[420px] rounded-full opacity-20"
+        style={{ background: "radial-gradient(circle, rgba(255,0,127,0.45) 0%, rgba(255,0,127,0) 70%)" }}
       />
 
       <div className="w-full max-w-md relative z-10">

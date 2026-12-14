@@ -20,11 +20,14 @@ export default function AdminPublicGamesPage() {
   const [bulkMigrating, setBulkMigrating] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
+    let unsubscribe: () => void = () => {};
+
     import("@/lib/firebase/config").then(({ db }) => {
-      import("firebase/firestore").then(({ collection, onSnapshot, query, orderBy }) => {
-        if (!db) return;
-        const q = query(collection(db, "publicGames"), orderBy("createdAt", "desc"));
-        const unsubscribe = onSnapshot(q, (snapshot) => {
+      import("firebase/firestore").then(({ collection, limit, onSnapshot, orderBy, query }) => {
+        if (cancelled || !db) return;
+        const q = query(collection(db, "publicGames"), orderBy("createdAt", "desc"), limit(250));
+        unsubscribe = onSnapshot(q, (snapshot) => {
           const gameData: any[] = [];
           snapshot.forEach((doc) => {
             gameData.push({ id: doc.id, ...doc.data() });
@@ -36,9 +39,13 @@ export default function AdminPublicGamesPage() {
           toast.error(`DB Error: ${error.message}`);
           setLoading(false);
         });
-        return () => unsubscribe();
       });
     });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, []);
 
   const handleAssignListingMode = async (recordId: string, gameMode: GameMode) => {

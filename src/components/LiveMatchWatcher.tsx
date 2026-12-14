@@ -5,7 +5,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { useAuth } from "@/providers/AuthProvider";
 import { useGameMode } from "@/providers/GameModeProvider";
 import { db } from "@/lib/firebase/config";
-import { collection, query, where, or, onSnapshot } from "firebase/firestore";
+import { collection, limit, onSnapshot, or, orderBy, query, where } from "firebase/firestore";
 import toast from "react-hot-toast";
 import {
   GAME_MODES,
@@ -138,10 +138,12 @@ export default function LiveMatchWatcher() {
       }
     };
 
-    // 1. Watch publicGames created by this user (redirects Creator immediately when Opponent joins)
+    // 1. Watch recent publicGames created by this user (redirects Creator immediately when Opponent joins)
     const qGames = query(
       collection(db, "publicGames"),
-      where("creatorId", "==", user.uid)
+      where("creatorId", "==", user.uid),
+      orderBy("createdAt", "desc"),
+      limit(20)
     );
 
     const unsubGames = onSnapshot(

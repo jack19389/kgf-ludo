@@ -1,8 +1,9 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, ReactNode } from "react";
 import { doc, getDoc, setDoc, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase/config";
+import { useAuth } from "@/providers/AuthProvider";
 import toast from "react-hot-toast";
 
 export interface LandingPageSettings {
@@ -104,6 +105,7 @@ const SettingsContext = createContext<SettingsContextType>({
 export const useSettings = () => useContext(SettingsContext);
 
 export const SettingsProvider = ({ children }: { children: ReactNode }) => {
+  const { user } = useAuth();
   const [landingSettings, setLandingSettings] = useState<LandingPageSettings>(defaultLandingSettings);
   const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(defaultPlatformSettings);
   const [referralSettings, setReferralSettings] = useState<ReferralSettings>(DEFAULT_REFERRAL_SETTINGS);
@@ -122,18 +124,70 @@ export const SettingsProvider = ({ children }: { children: ReactNode }) => {
     const referralRef = doc(db, "settings", "referrals");
     const cmsRef = doc(db, "settings", "cms");
 
-    const unsubscribeLanding = onSnapshot(landingRef, (docSnap) => {
-      if (docSnap.exists()) {
-        const data = docSnap.data();
-        setLandingSettings({
-          heroHeadline: data.heroHeadline || defaultLandingSettings.heroHeadline,
-          heroSubhead: data.heroSubhead || defaultLandingSettings.heroSubhead,
-          activePlayers: data.activePlayers || defaultLandingSettings.activePlayers,
-          winnersTicker: Array.isArray(data.winnersTicker) && data.winnersTicker.length > 0
-            ? data.winnersTicker
-            : defaultLandingSettings.winnersTicker
-        });
+    const applyLanding = (data: Record<string, any>) => {
+      setLandingSettings({
+        heroHeadline: data.heroHeadline || defaultLandingSettings.heroHeadline,
+        heroSubhead: data.heroSubhead || defaultLandingSettings.heroSubhead,
+        activePlayers: data.activePlayers || defaultLandingSettings.activePlayers,
+        winnersTicker: Array.isArray(data.winnersTicker) && data.winnersTicker.length > 0
+          ? data.winnersTicker
+          : defaultLandingSettings.winnersTicker,
+      });
+    };
+
+    const applyReferral = (data: Record<string, any>) => {
+      setReferralSettings({
+        enabled: data.enabled ?? DEFAULT_REFERRAL_SETTINGS.enabled,
+        commissionPercentage: typeof data.commissionPercentage === "number"
+          ? data.commissionPercentage
+          : DEFAULT_REFERRAL_SETTINGS.commissionPercentage,
+        minWithdrawal: typeof data.minWithdrawal === "number"
+          ? data.minWithdrawal
+          : DEFAULT_REFERRAL_SETTINGS.minWithdrawal,
+        maxBudget: data.maxBudget,
+        updatedAt: data.updatedAt || DEFAULT_REFERRAL_SETTINGS.updatedAt,
+        updatedBy: data.updatedBy,
+      });
+    };
+
+    const applyCms = (data: Record<string, any>) => {
+      if (typeof data.telegramUrl === "string") {
+        setCmsTelegramRaw(data.telegramUrl);
       }
+      if (typeof data.supportEmail === "string" && data.supportEmail.trim()) {
+        setCmsSupportEmail(data.supportEmail.trim());
+      }
+    };
+
+    // For unauthenticated visitors, defer a lightweight parallel fetch (no persistent WebSockets)
+    // so public landing/register pages load cleanly without holding 4 live streams open.
+    if (!user?.uid) {
+      let cancelled = false;
+      const timer = setTimeout(() => {
+        Promise.all([
+          getDoc(landingRef).catch(() => null),
+          getDoc(platformRef).catch(() => null),
+          getDoc(referralRef).catch(() => null),
+          getDoc(cmsRef).catch(() => null),
+        ]).then(([landingSnap, platformSnap, referralSnap, cmsSnap]) => {
+          if (cancelled) return;
+          if (landingSnap?.exists()) applyLanding(landingSnap.data());
+          if (platformSnap?.exists()) setPlatformSettings(platformSnap.data() as PlatformSettings);
+          if (referralSnap?.exists()) applyReferral(referralSnap.data());
+          if (cmsSnap?.exists()) applyCms(cmsSnap.data());
+          setLoading(false);
+        });
+      }, 150);
+
+      return () => {
+        cancelled = true;
+        clearTimeout(timer);
+      };
+    }
+
+    // Authenticated sessions receive live real-time settings & maintenance/freeze updates.
+    const unsubscribeLanding = onSnapshot(landingRef, (docSnap) => {
+      if (docSnap.exists()) applyLanding(docSnap.data());
     }, (error) => console.error("Firestore landing settings error:", error));
 
     const unsubscribePlatform = onSnapshot(platformRef, (docSnap) => {
@@ -147,35 +201,13 @@ export const SettingsProvider = ({ children }: { children: ReactNode }) => {
     });
 
     const unsubscribeReferrals = onSnapshot(referralRef, (docSnap) => {
-      if (docSnap.exists()) {
-        const data = docSnap.data();
-        setReferralSettings({
-          enabled: data.enabled ?? DEFAULT_REFERRAL_SETTINGS.enabled,
-          commissionPercentage: typeof data.commissionPercentage === "number"
-            ? data.commissionPercentage
-            : DEFAULT_REFERRAL_SETTINGS.commissionPercentage,
-          minWithdrawal: typeof data.minWithdrawal === "number"
-            ? data.minWithdrawal
-            : DEFAULT_REFERRAL_SETTINGS.minWithdrawal,
-          maxBudget: data.maxBudget,
-          updatedAt: data.updatedAt || DEFAULT_REFERRAL_SETTINGS.updatedAt,
-          updatedBy: data.updatedBy,
-        });
-      }
+      if (docSnap.exists()) applyReferral(docSnap.data());
     }, (error) => {
       console.warn("Firestore referral settings fetch error (Falling back to default):", error);
     });
 
     const unsubscribeCms = onSnapshot(cmsRef, (docSnap) => {
-      if (docSnap.exists()) {
-        const data = docSnap.data();
-        if (typeof data.telegramUrl === "string") {
-          setCmsTelegramRaw(data.telegramUrl);
-        }
-        if (typeof data.supportEmail === "string" && data.supportEmail.trim()) {
-          setCmsSupportEmail(data.supportEmail.trim());
-        }
-      }
+      if (docSnap.exists()) applyCms(docSnap.data());
     }, (error) => {
       console.warn("Firestore CMS settings fetch warning:", error);
     });
@@ -186,10 +218,9 @@ export const SettingsProvider = ({ children }: { children: ReactNode }) => {
       unsubscribeReferrals();
       unsubscribeCms();
     };
-  }, []);
+  }, [user?.uid]);
 
-  const updateLandingSettings = async (newSettings: LandingPageSettings) => {
-    // Optimistic UI update
+  const updateLandingSettings = useCallback(async (newSettings: LandingPageSettings) => {
     setLandingSettings(newSettings);
 
     if (db) {
@@ -202,15 +233,14 @@ export const SettingsProvider = ({ children }: { children: ReactNode }) => {
         toast.error("Failed to save to database. Running locally.");
       }
     }
-  };
+  }, []);
 
-  const updatePlatformSettings = async (newSettings: PlatformSettings) => {
+  const updatePlatformSettings = useCallback(async (newSettings: PlatformSettings) => {
     setPlatformSettings(newSettings);
 
     if (db) {
       try {
         const settingsRef = doc(db, "settings", "platform");
-        await setDoc(settingsRef, newSettings);
         await setDoc(settingsRef, newSettings, { merge: true });
         toast.success("Platform settings saved to database!");
       } catch (error) {
@@ -218,7 +248,7 @@ export const SettingsProvider = ({ children }: { children: ReactNode }) => {
         toast.error("Failed to save to database. Running locally.");
       }
     }
-  };
+  }, []);
 
   const telegramSupportUrl = normalizeTelegramUrl(
     platformSettings.supportTelegramUrl || cmsTelegramRaw || DEFAULT_TELEGRAM_SUPPORT_URL
@@ -226,18 +256,30 @@ export const SettingsProvider = ({ children }: { children: ReactNode }) => {
   const telegramHandle = getTelegramHandle(telegramSupportUrl);
   const supportEmail = platformSettings.supportEmail || cmsSupportEmail || "support@kgfludo.com";
 
+  const contextValue = useMemo(() => ({
+    landingSettings,
+    updateLandingSettings,
+    platformSettings,
+    updatePlatformSettings,
+    referralSettings,
+    telegramSupportUrl,
+    telegramHandle,
+    supportEmail,
+    loading,
+  }), [
+    landingSettings,
+    updateLandingSettings,
+    platformSettings,
+    updatePlatformSettings,
+    referralSettings,
+    telegramSupportUrl,
+    telegramHandle,
+    supportEmail,
+    loading,
+  ]);
+
   return (
-    <SettingsContext.Provider value={{
-      landingSettings,
-      updateLandingSettings,
-      platformSettings,
-      updatePlatformSettings,
-      referralSettings,
-      telegramSupportUrl,
-      telegramHandle,
-      supportEmail,
-      loading
-    }}>
+    <SettingsContext.Provider value={contextValue}>
       {children}
     </SettingsContext.Provider>
   );

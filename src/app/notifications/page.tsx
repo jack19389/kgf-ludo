@@ -18,7 +18,9 @@ import { db } from "@/lib/firebase/config";
 import {
   collection,
   doc,
+  limit,
   onSnapshot,
+  orderBy,
   query,
   updateDoc,
   where,
@@ -51,7 +53,9 @@ export default function NotificationsPage() {
 
     const q = query(
       collection(db, "notifications"),
-      where("userId", "==", user.uid)
+      where("userId", "==", user.uid),
+      orderBy("createdAt", "desc"),
+      limit(100)
     );
 
     const unsubscribe = onSnapshot(
@@ -217,11 +221,10 @@ export default function NotificationsPage() {
                       <h4 className="font-bold text-white text-sm sm:text-base">{n.title}</h4>
                       {(n.metadata?.gameMode === "ONE_KILL" || n.metadata?.gameMode === "CLASSIC") && (
                         <span
-                          className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
-                            n.metadata.gameMode === "ONE_KILL"
-                              ? "bg-[#191124] border-[#B76CFF]/60 text-[#E0B3FF]"
-                              : "bg-neon-cyan/10 border-neon-cyan/25 text-neon-cyan"
-                          }`}
+                          className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${n.metadata.gameMode === "ONE_KILL"
+                            ? "bg-[#191124] border-[#B76CFF]/60 text-[#E0B3FF]"
+                            : "bg-neon-cyan/10 border-neon-cyan/25 text-neon-cyan"
+                            }`}
                         >
                           {n.metadata.gameMode === "ONE_KILL" ? "1 KILL" : "CLASSIC"}
                         </span>

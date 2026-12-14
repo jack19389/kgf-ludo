@@ -17,28 +17,38 @@ export default function AdminWithdrawalsPage() {
 
   useEffect(() => {
     if (!user) return;
+    let cancelled = false;
+    let unsubscribe: () => void = () => {};
+
     import("@/lib/firebase/config").then(({ db }) => {
       import("firebase/firestore").then(({ collection, onSnapshot }) => {
-        if (!db) return;
-        const unsubscribe = onSnapshot(collection(db, "users"), (snapshot) => {
+        if (cancelled || !db) return;
+        unsubscribe = onSnapshot(collection(db, "users"), (snapshot) => {
           const map: Record<string, any> = {};
           snapshot.forEach((doc) => {
             map[doc.id] = doc.data();
           });
           setUsersMap(map);
         });
-        return () => unsubscribe();
       });
     });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, [user]);
 
   useEffect(() => {
     if (!user) return;
+    let cancelled = false;
+    let unsubscribe: () => void = () => {};
+
     import("@/lib/firebase/config").then(({ db }) => {
-      import("firebase/firestore").then(({ collection, onSnapshot, query, orderBy }) => {
-        if (!db) return;
-        const q = query(collection(db, "withdrawRequests"), orderBy("createdAt", "desc"));
-        const unsubscribe = onSnapshot(q, (snapshot) => {
+      import("firebase/firestore").then(({ collection, limit, onSnapshot, orderBy, query }) => {
+        if (cancelled || !db) return;
+        const q = query(collection(db, "withdrawRequests"), orderBy("createdAt", "desc"), limit(250));
+        unsubscribe = onSnapshot(q, (snapshot) => {
           const reqs: any[] = [];
           snapshot.forEach((doc) => {
             reqs.push({ id: doc.id, ...doc.data() });
@@ -50,9 +60,13 @@ export default function AdminWithdrawalsPage() {
           toast.error(`Database Error: ${error.message}`);
           setLoading(false);
         });
-        return () => unsubscribe();
       });
     });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, [user]);
 
   const handleAction = async (action: 'APPROVE' | 'REJECT' | 'UNDO', requestId: string) => {
