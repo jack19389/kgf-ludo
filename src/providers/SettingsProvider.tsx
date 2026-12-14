@@ -1,8 +1,6 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, ReactNode } from "react";
-import { doc, getDoc, setDoc, onSnapshot } from "firebase/firestore";
-import { db } from "@/lib/firebase/config";
 import { useAuth } from "@/providers/AuthProvider";
 import toast from "react-hot-toast";
 
@@ -114,16 +112,6 @@ export const SettingsProvider = ({ children }: { children: ReactNode }) => {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!db) {
-      setLoading(false);
-      return;
-    }
-
-    const landingRef = doc(db, "settings", "landing_page");
-    const platformRef = doc(db, "settings", "platform");
-    const referralRef = doc(db, "settings", "referrals");
-    const cmsRef = doc(db, "settings", "cms");
-
     const applyLanding = (data: Record<string, any>) => {
       setLandingSettings({
         heroHeadline: data.heroHeadline || defaultLandingSettings.heroHeadline,
@@ -159,94 +147,124 @@ export const SettingsProvider = ({ children }: { children: ReactNode }) => {
       }
     };
 
-    // For unauthenticated visitors, defer a lightweight parallel fetch (no persistent WebSockets)
-    // so public landing/register pages load cleanly without holding 4 live streams open.
+    let cancelled = false;
+
+    // For unauthenticated visitors, fetch lightweight edge-cached public settings JSON
+    // instead of loading Firestore SDK + 4 persistent WebSockets on initial page load.
     if (!user?.uid) {
-      let cancelled = false;
-      const timer = setTimeout(() => {
-        Promise.all([
-          getDoc(landingRef).catch(() => null),
-          getDoc(platformRef).catch(() => null),
-          getDoc(referralRef).catch(() => null),
-          getDoc(cmsRef).catch(() => null),
-        ]).then(([landingSnap, platformSnap, referralSnap, cmsSnap]) => {
-          if (cancelled) return;
-          if (landingSnap?.exists()) applyLanding(landingSnap.data());
-          if (platformSnap?.exists()) setPlatformSettings(platformSnap.data() as PlatformSettings);
-          if (referralSnap?.exists()) applyReferral(referralSnap.data());
-          if (cmsSnap?.exists()) applyCms(cmsSnap.data());
+      fetch("/api/public-settings")
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (cancelled || !data) return;
+          if (data.landingSettings) applyLanding(data.landingSettings);
+          if (data.platformSettings) setPlatformSettings(data.platformSettings as PlatformSettings);
+          if (data.referralSettings) applyReferral(data.referralSettings);
+          if (typeof data.cmsTelegramRaw === "string") setCmsTelegramRaw(data.cmsTelegramRaw);
+          if (typeof data.cmsSupportEmail === "string" && data.cmsSupportEmail.trim()) {
+            setCmsSupportEmail(data.cmsSupportEmail.trim());
+          }
           setLoading(false);
+        })
+        .catch(() => {
+          if (!cancelled) setLoading(false);
         });
-      }, 150);
 
       return () => {
         cancelled = true;
-        clearTimeout(timer);
       };
     }
 
     // Authenticated sessions receive live real-time settings & maintenance/freeze updates.
-    const unsubscribeLanding = onSnapshot(landingRef, (docSnap) => {
-      if (docSnap.exists()) applyLanding(docSnap.data());
-    }, (error) => console.error("Firestore landing settings error:", error));
+    const unsubs: Array<() => void> = [];
+    Promise.all([import("@/lib/firebase/config"), import("firebase/firestore")]).then(
+      ([{ db }, { doc, onSnapshot }]) => {
+        if (cancelled || !db) {
+          setLoading(false);
+          return;
+        }
 
-    const unsubscribePlatform = onSnapshot(platformRef, (docSnap) => {
-      if (docSnap.exists()) {
-        setPlatformSettings(docSnap.data() as PlatformSettings);
+        const landingRef = doc(db, "settings", "landing_page");
+        const platformRef = doc(db, "settings", "platform");
+        const referralRef = doc(db, "settings", "referrals");
+        const cmsRef = doc(db, "settings", "cms");
+
+        unsubs.push(
+          onSnapshot(landingRef, (docSnap) => {
+            if (docSnap.exists()) applyLanding(docSnap.data());
+          }, (error) => console.error("Firestore landing settings error:", error))
+        );
+
+        unsubs.push(
+          onSnapshot(platformRef, (docSnap) => {
+            if (docSnap.exists()) {
+              setPlatformSettings(docSnap.data() as PlatformSettings);
+            }
+            setLoading(false);
+          }, (error) => {
+            console.error("Firestore platform settings fetch error (Falling back to local):", error);
+            setLoading(false);
+          })
+        );
+
+        unsubs.push(
+          onSnapshot(referralRef, (docSnap) => {
+            if (docSnap.exists()) applyReferral(docSnap.data());
+          }, (error) => {
+            console.warn("Firestore referral settings fetch error (Falling back to default):", error);
+          })
+        );
+
+        unsubs.push(
+          onSnapshot(cmsRef, (docSnap) => {
+            if (docSnap.exists()) applyCms(docSnap.data());
+          }, (error) => {
+            console.warn("Firestore CMS settings fetch warning:", error);
+          })
+        );
       }
-      setLoading(false);
-    }, (error) => {
-      console.error("Firestore platform settings fetch error (Falling back to local):", error);
-      setLoading(false);
-    });
-
-    const unsubscribeReferrals = onSnapshot(referralRef, (docSnap) => {
-      if (docSnap.exists()) applyReferral(docSnap.data());
-    }, (error) => {
-      console.warn("Firestore referral settings fetch error (Falling back to default):", error);
-    });
-
-    const unsubscribeCms = onSnapshot(cmsRef, (docSnap) => {
-      if (docSnap.exists()) applyCms(docSnap.data());
-    }, (error) => {
-      console.warn("Firestore CMS settings fetch warning:", error);
-    });
+    );
 
     return () => {
-      unsubscribeLanding();
-      unsubscribePlatform();
-      unsubscribeReferrals();
-      unsubscribeCms();
+      cancelled = true;
+      unsubs.forEach((fn) => fn());
     };
   }, [user?.uid]);
 
   const updateLandingSettings = useCallback(async (newSettings: LandingPageSettings) => {
     setLandingSettings(newSettings);
 
-    if (db) {
-      try {
+    try {
+      const [{ db }, { doc, setDoc }] = await Promise.all([
+        import("@/lib/firebase/config"),
+        import("firebase/firestore"),
+      ]);
+      if (db) {
         const settingsRef = doc(db, "settings", "landing_page");
         await setDoc(settingsRef, newSettings);
         toast.success("Settings saved to database!");
-      } catch (error) {
-        console.error("Error saving to Firebase:", error);
-        toast.error("Failed to save to database. Running locally.");
       }
+    } catch (error) {
+      console.error("Error saving to Firebase:", error);
+      toast.error("Failed to save to database. Running locally.");
     }
   }, []);
 
   const updatePlatformSettings = useCallback(async (newSettings: PlatformSettings) => {
     setPlatformSettings(newSettings);
 
-    if (db) {
-      try {
+    try {
+      const [{ db }, { doc, setDoc }] = await Promise.all([
+        import("@/lib/firebase/config"),
+        import("firebase/firestore"),
+      ]);
+      if (db) {
         const settingsRef = doc(db, "settings", "platform");
         await setDoc(settingsRef, newSettings, { merge: true });
         toast.success("Platform settings saved to database!");
-      } catch (error) {
-        console.error("Error saving to Firebase:", error);
-        toast.error("Failed to save to database. Running locally.");
       }
+    } catch (error) {
+      console.error("Error saving to Firebase:", error);
+      toast.error("Failed to save to database. Running locally.");
     }
   }, []);
 

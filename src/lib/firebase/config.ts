@@ -7,7 +7,6 @@ import {
   Auth,
 } from "firebase/auth";
 import { getFirestore, Firestore } from "firebase/firestore";
-import { getStorage, FirebaseStorage } from "firebase/storage";
 import { connectAuthEmulator } from "firebase/auth";
 import { connectFirestoreEmulator } from "firebase/firestore";
 
@@ -17,7 +16,6 @@ const isConfigured = !!apiKey && apiKey !== "your_api_key_here";
 let app: FirebaseApp = null as unknown as FirebaseApp;
 let auth: Auth = null as unknown as Auth;
 let db: Firestore = null as unknown as Firestore;
-let storage: FirebaseStorage = null as unknown as FirebaseStorage;
 
 if (isConfigured) {
   const firebaseConfig = {
@@ -45,7 +43,6 @@ if (isConfigured) {
     auth = getAuth(app);
   }
   db = getFirestore(app);
-  storage = getStorage(app);
 
   if (process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATOR === 'true') {
     connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
@@ -60,6 +57,6 @@ if (isConfigured) {
   }
 }
 
-export { auth, db, storage };
+export { auth, db };
 export default app;
 

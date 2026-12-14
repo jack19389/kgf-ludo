@@ -207,7 +207,8 @@ export default function Home() {
                 fill
                 priority
                 fetchPriority="high"
-                sizes="(max-width: 768px) calc(100vw - 4.5rem), 460px"
+                quality={72}
+                sizes="(max-width: 768px) 360px, 460px"
                 className="object-cover group-hover:scale-105 transition-transform duration-500"
               />
             </div>
@@ -245,7 +246,8 @@ export default function Home() {
                 src="/images/one_goti.webp"
                 alt="1 Goti Ludo (1 Kill)"
                 fill
-                sizes="(max-width: 768px) calc(100vw - 4.5rem), 460px"
+                quality={72}
+                sizes="(max-width: 768px) 360px, 460px"
                 className="object-cover group-hover:scale-105 transition-transform duration-500"
               />
             </div>
@@ -350,7 +352,7 @@ export default function Home() {
               href={telegramSupportUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-sm font-bold shadow-[0_0_18px_rgba(2,132,199,0.35)] transition-colors whitespace-nowrap"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] rounded-xl bg-[#0369a1] hover:bg-[#075985] text-white text-sm font-bold shadow-[0_0_18px_rgba(3,105,161,0.38)] transition-colors whitespace-nowrap"
             >
               <Send size={15} /> Telegram Support <ExternalLink size={14} />
             </a>

@@ -1,9 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState, ReactNode } from "react";
-import { User, onAuthStateChanged } from "firebase/auth";
-import { auth, db } from "@/lib/firebase/config";
-import { doc, setDoc, onSnapshot } from "firebase/firestore";
+import type { User } from "firebase/auth";
 
 interface UserProfile {
   uid: string;
@@ -57,56 +55,78 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       return;
     }
 
-    // If Firebase is not configured, skip auth subscription
-    if (!auth) {
-      setLoading(false);
-      return;
-    }
-
+    let cancelled = false;
+    let unsubscribeAuth: (() => void) | null = null;
     let unsubscribeProfile: (() => void) | null = null;
 
-    const unsubscribeAuth = onAuthStateChanged(auth, async (firebaseUser) => {
-      setUser(firebaseUser);
-      
-      // Clean up previous profile listener if any
-      if (unsubscribeProfile) {
-        unsubscribeProfile();
-        unsubscribeProfile = null;
-      }
+    // Dynamically load Firebase SDK after initial render so unauthenticated pages
+    // (like the homepage) paint and become interactive without parsing Firestore/Auth upfront.
+    (async () => {
+      try {
+        const [{ auth, db }, { onAuthStateChanged }, firestoreMod] = await Promise.all([
+          import("@/lib/firebase/config"),
+          import("firebase/auth"),
+          import("firebase/firestore"),
+        ]);
 
-      if (firebaseUser && db) {
-        const userRef = doc(db, "users", firebaseUser.uid);
-        
-        // Real-time listener for user profile so balance and lockedBalance update immediately
-        unsubscribeProfile = onSnapshot(userRef, async (userSnap) => {
-          if (userSnap.exists()) {
-            setProfile({ ...userSnap.data(), uid: firebaseUser.uid } as UserProfile);
-            setLoading(false);
+        if (cancelled) return;
+
+        if (!auth) {
+          setLoading(false);
+          return;
+        }
+
+        const { doc, onSnapshot } = firestoreMod;
+
+        unsubscribeAuth = onAuthStateChanged(auth, async (firebaseUser) => {
+          if (cancelled) return;
+          setUser(firebaseUser);
+
+          if (unsubscribeProfile) {
+            unsubscribeProfile();
+            unsubscribeProfile = null;
+          }
+
+          if (firebaseUser && db) {
+            const userRef = doc(db, "users", firebaseUser.uid);
+
+            // Real-time listener for user profile so balance and lockedBalance update immediately
+            unsubscribeProfile = onSnapshot(
+              userRef,
+              async (userSnap) => {
+                if (userSnap.exists()) {
+                  setProfile({ ...userSnap.data(), uid: firebaseUser.uid } as UserProfile);
+                  setLoading(false);
+                } else {
+                  setProfile(null);
+                  setLoading(false);
+                  try {
+                    await auth.signOut();
+                  } catch (err) {
+                    console.error("Sign out error for deleted user:", err);
+                  }
+                }
+              },
+              (error) => {
+                console.error("Error listening to user profile:", error);
+                setLoading(false);
+              }
+            );
           } else {
-            // User does not exist or was deleted from database: sign out and DO NOT recreate
             setProfile(null);
             setLoading(false);
-            try {
-              await auth.signOut();
-            } catch (err) {
-              console.error("Sign out error for deleted user:", err);
-            }
           }
-        }, (error) => {
-          console.error("Error listening to user profile:", error);
-          setLoading(false);
         });
-      } else {
-        setProfile(null);
-        setLoading(false);
+      } catch (err) {
+        console.error("Auth initialization error:", err);
+        if (!cancelled) setLoading(false);
       }
-    });
+    })();
 
     return () => {
-      unsubscribeAuth();
-      if (unsubscribeProfile) {
-        unsubscribeProfile();
-      }
+      cancelled = true;
+      if (unsubscribeAuth) unsubscribeAuth();
+      if (unsubscribeProfile) unsubscribeProfile();
     };
   }, []);
 

@@ -1,7 +1,6 @@
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
-import { Toaster } from "react-hot-toast";
 import { AuthProvider } from "@/providers/AuthProvider";
 import { SettingsProvider } from "@/providers/SettingsProvider";
 import { GameModeProvider } from "@/providers/GameModeProvider";
@@ -72,7 +71,7 @@ export const metadata: Metadata = {
 
 import MaintenanceGuard from "@/components/MaintenanceGuard";
 import AuthenticatedMatchWatcher from "@/components/AuthenticatedMatchWatcher";
-import SingleToastLimiter from "@/components/SingleToastLimiter";
+import AppToaster from "@/components/AppToaster";
 
 const WEBSITE_JSON_LD = JSON.stringify({
   "@context": "https://schema.org",
@@ -135,18 +134,7 @@ export default function RootLayout({
               <MaintenanceGuard>
                 {children}
               </MaintenanceGuard>
-              <SingleToastLimiter limit={1} />
-              <Toaster
-                position="top-center"
-                toastOptions={{
-                  duration: 3500,
-                  style: {
-                    background: '#1a1a24',
-                    color: '#fff',
-                    border: '1px solid rgba(255,255,255,0.1)'
-                  }
-                }}
-              />
+              <AppToaster />
             </GameModeProvider>
           </SettingsProvider>
         </AuthProvider>
