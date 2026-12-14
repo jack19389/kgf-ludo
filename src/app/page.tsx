@@ -6,7 +6,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import BrandLogo from "@/components/BrandLogo";
-import { Trophy, Zap, ShieldCheck, ChevronRight, X, Gamepad2, Flame, Swords, Send, ExternalLink } from "lucide-react";
+import { Trophy, Zap, ShieldCheck, ChevronRight, X, Gamepad2, Flame, Swords, Send, ExternalLink, Lock, LogIn, UserPlus } from "lucide-react";
 
 const Login = dynamic(() => import("@/components/Login"), {
   ssr: false,
@@ -31,6 +31,7 @@ export default function Home() {
   const { setGameMode } = useGameMode();
   const router = useRouter();
   const [showLogin, setShowLogin] = useState(false);
+  const [showSupportLockModal, setShowSupportLockModal] = useState(false);
   const [tickerIndex, setTickerIndex] = useState(0);
 
   const winners = landingSettings.winnersTicker;
@@ -42,9 +43,17 @@ export default function Home() {
       if (refCode && refCode.trim()) {
         sessionStorage.setItem("kgf_referral_code", refCode.trim().toUpperCase());
         setShowLogin(true);
+      } else if (params.get("login") === "1") {
+        setShowLogin(true);
       }
     }
   }, [authLoading, user]);
+
+  useEffect(() => {
+    if (user && showSupportLockModal) {
+      setShowSupportLockModal(false);
+    }
+  }, [user, showSupportLockModal]);
 
   useEffect(() => {
     if (winners.length === 0) return;
@@ -333,35 +342,68 @@ export default function Home() {
         </div>
       </div>
 
-      {/* Contact Support on Telegram */}
+      {/* Contact Admin Support */}
       <div className="z-10 pb-12 sm:pb-16 px-4 max-w-5xl mx-auto w-full">
         <div className="rounded-2xl border border-[#229ED9]/45 bg-[#0f1823]/90 p-5 sm:p-7 shadow-[0_0_26px_rgba(34,158,217,0.16)] flex flex-col sm:flex-row sm:items-center justify-between gap-5">
           <div className="flex items-start gap-3.5 text-left">
             <div className="w-11 h-11 rounded-xl bg-[#229ED9]/15 border border-[#229ED9]/40 flex items-center justify-center text-[#38bdf8] shrink-0">
-              <Send size={21} />
+              {user ? <Send size={21} /> : <Lock size={20} />}
             </div>
             <div>
-              <h3 className="text-lg sm:text-xl font-bold text-white">Need Help? Contact Support on Telegram</h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-lg sm:text-xl font-bold text-white">
+                  Need Help? Contact Admin Support
+                </h3>
+                {!user && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-200 text-[11px] font-bold uppercase tracking-wider">
+                    <Lock size={11} aria-hidden="true" />
+                    Login Required
+                  </span>
+                )}
+              </div>
               <p className="text-xs sm:text-sm text-gray-300 mt-1 leading-relaxed">
-                Message our Admin team directly on Telegram ({telegramHandle}) for instant support on matches, deposits, or withdrawals.
+                {user
+                  ? `Message our Admin team directly on Telegram (${telegramHandle}) for instant support on matches, deposits, or withdrawals.`
+                  : "Sign in to your KGF Ludo account to contact Admin Support on Telegram or open the Support Desk."}
               </p>
             </div>
           </div>
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 shrink-0">
-            <a
-              href={telegramSupportUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] rounded-xl bg-[#0369a1] hover:bg-[#075985] text-white text-sm font-bold shadow-[0_0_18px_rgba(3,105,161,0.38)] transition-colors whitespace-nowrap"
-            >
-              <Send size={15} /> Telegram Support <ExternalLink size={14} />
-            </a>
-            <Link
-              href="/support"
-              className="inline-flex items-center justify-center px-4 py-2.5 min-h-[44px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-gray-200 text-sm font-semibold transition-colors whitespace-nowrap"
-            >
-              Support Desk
-            </Link>
+            {user ? (
+              <>
+                <a
+                  href={telegramSupportUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] rounded-xl bg-[#0369a1] hover:bg-[#075985] text-white text-sm font-bold shadow-[0_0_18px_rgba(3,105,161,0.38)] transition-colors whitespace-nowrap"
+                >
+                  <Send size={15} /> Telegram Support <ExternalLink size={14} />
+                </a>
+                <Link
+                  href="/support"
+                  className="inline-flex items-center justify-center px-4 py-2.5 min-h-[44px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-gray-200 text-sm font-semibold transition-colors whitespace-nowrap"
+                >
+                  Support Desk
+                </Link>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowSupportLockModal(true)}
+                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] rounded-xl bg-[#0369a1] hover:bg-[#075985] text-white text-sm font-bold shadow-[0_0_18px_rgba(3,105,161,0.38)] transition-colors whitespace-nowrap"
+                >
+                  <Lock size={14} aria-hidden="true" /> Admin Support
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSupportLockModal(true)}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-gray-200 text-sm font-semibold transition-colors whitespace-nowrap"
+                >
+                  <Lock size={13} aria-hidden="true" /> Support Desk
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -380,18 +422,85 @@ export default function Home() {
           <a href="#" className="hover:text-white transition-colors py-1">Terms of Service</a>
           <a href="#" className="hover:text-white transition-colors py-1">Privacy Policy</a>
           <a href="#" className="hover:text-white transition-colors py-1">Responsible Gaming</a>
-          <Link href="/support" className="hover:text-neon-cyan transition-colors font-semibold py-1">Contact Support 24/7</Link>
-          <a
-            href={telegramSupportUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 text-sky-300 hover:text-white transition-colors font-bold py-1"
-          >
-            <Send size={13} /> Chat on Telegram
-          </a>
+          {user ? (
+            <>
+              <Link href="/support" className="hover:text-neon-cyan transition-colors font-semibold py-1">Contact Support 24/7</Link>
+              <a
+                href={telegramSupportUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-sky-300 hover:text-white transition-colors font-bold py-1"
+              >
+                <Send size={13} /> Chat on Telegram
+              </a>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowSupportLockModal(true)}
+              className="inline-flex items-center gap-1.5 text-sky-300 hover:text-white transition-colors font-bold py-1"
+            >
+              <Lock size={12} aria-hidden="true" />
+              <span>Admin Support</span>
+              <span className="text-[11px] font-semibold text-amber-200">(Login Required)</span>
+            </button>
+          )}
         </div>
         <p>© 2026 KGF Ludo. All rights reserved.</p>
       </footer>
+
+      {/* Login Required Popup for Admin Support */}
+      {showSupportLockModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="support-lock-title"
+          onClick={() => setShowSupportLockModal(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-md glass-card p-6 sm:p-7 rounded-2xl border border-neon-purple/45 bg-[#12121c] shadow-[0_0_32px_rgba(157,78,221,0.28)] text-center"
+          >
+            <button
+              type="button"
+              onClick={() => setShowSupportLockModal(false)}
+              aria-label="Close popup"
+              className="absolute top-3 right-3 min-w-[40px] min-h-[40px] flex items-center justify-center text-gray-300 hover:text-white bg-white/5 hover:bg-white/10 rounded-full transition-colors"
+            >
+              <X size={18} />
+            </button>
+            <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300 mx-auto mb-4 shadow-[0_0_20px_rgba(245,158,11,0.2)]">
+              <Lock size={26} />
+            </div>
+            <h3 id="support-lock-title" className="text-xl font-extrabold text-white mb-2">
+              Login Required
+            </h3>
+            <p className="text-sm text-gray-300 leading-relaxed mb-6">
+              Please log in or create an account to contact Admin Support.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSupportLockModal(false);
+                  setShowLogin(true);
+                }}
+                className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] rounded-xl bg-gradient-to-r from-neon-purple to-neon-pink text-white text-sm font-bold hover:opacity-95 transition-opacity shadow-[0_0_18px_rgba(157,78,221,0.35)]"
+              >
+                <LogIn size={16} /> Login
+              </button>
+              <Link
+                href="/register?mode=register"
+                onClick={() => setShowSupportLockModal(false)}
+                className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-white text-sm font-bold transition-colors"
+              >
+                <UserPlus size={16} /> Sign Up
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Login Modal */}
       {showLogin && (

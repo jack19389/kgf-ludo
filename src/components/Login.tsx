@@ -25,6 +25,7 @@ export default function Login({ showLogo = true }: { showLogo?: boolean }) {
     if (typeof window !== "undefined") {
       const urlParams = new URLSearchParams(window.location.search);
       const refParam = urlParams.get("ref");
+      const modeParam = urlParams.get("mode")?.toUpperCase();
       if (refParam) {
         const clean = refParam.trim().toUpperCase();
         setReferralCode(clean);
@@ -33,6 +34,11 @@ export default function Login({ showLogo = true }: { showLogo?: boolean }) {
       } else {
         const stored = sessionStorage.getItem("kgf_referral_code");
         if (stored) setReferralCode(stored);
+        if (modeParam === "REGISTER" || modeParam === "SIGNUP") {
+          setMode("REGISTER");
+        } else if (modeParam === "LOGIN") {
+          setMode("LOGIN");
+        }
       }
     }
   }, []);

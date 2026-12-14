@@ -268,11 +268,15 @@ export const SettingsProvider = ({ children }: { children: ReactNode }) => {
     }
   }, []);
 
-  const telegramSupportUrl = normalizeTelegramUrl(
-    platformSettings.supportTelegramUrl || cmsTelegramRaw || DEFAULT_TELEGRAM_SUPPORT_URL
-  );
-  const telegramHandle = getTelegramHandle(telegramSupportUrl);
-  const supportEmail = platformSettings.supportEmail || cmsSupportEmail || "support@kgfludo.com";
+  const telegramSupportUrl = user?.uid
+    ? normalizeTelegramUrl(
+        platformSettings.supportTelegramUrl || cmsTelegramRaw || DEFAULT_TELEGRAM_SUPPORT_URL
+      )
+    : "";
+  const telegramHandle = user?.uid ? getTelegramHandle(telegramSupportUrl) : "";
+  const supportEmail = user?.uid
+    ? platformSettings.supportEmail || cmsSupportEmail || "support@kgfludo.com"
+    : "";
 
   const contextValue = useMemo(() => ({
     landingSettings,

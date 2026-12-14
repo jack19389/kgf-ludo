@@ -40,8 +40,8 @@ export async function GET() {
             resultVerification: platformRaw.resultVerification || { autoSettleMode: 'ADMIN_REVIEW' },
             announcements: Array.isArray(platformRaw.announcements) ? platformRaw.announcements : [],
             maintenanceMode: Boolean(platformRaw.maintenanceMode),
-            supportTelegramUrl: platformRaw.supportTelegramUrl || cms?.telegramUrl || DEFAULT_TELEGRAM_SUPPORT_URL,
-            supportEmail: platformRaw.supportEmail || cms?.supportEmail || 'support@kgfludo.com',
+            // Admin Support contact URLs are intentionally withheld from unauthenticated responses;
+            // authenticated users receive them via SettingsProvider's Firebase-authenticated session.
             emergencyFreezes: platformRaw.emergencyFreezes || undefined,
           }
         : null,
@@ -58,11 +58,8 @@ export async function GET() {
                 : DEFAULT_REFERRAL_SETTINGS.minWithdrawal,
           }
         : null,
-      cmsTelegramRaw: typeof cms?.telegramUrl === 'string' ? cms.telegramUrl : '',
-      cmsSupportEmail:
-        typeof cms?.supportEmail === 'string' && cms.supportEmail.trim()
-          ? cms.supportEmail.trim()
-          : 'support@kgfludo.com',
+      cmsTelegramRaw: '',
+      cmsSupportEmail: '',
     };
 
     return NextResponse.json(payload, {
@@ -73,7 +70,7 @@ export async function GET() {
   } catch (error) {
     console.warn('[PublicSettings API] Fallback due to error:', error);
     return NextResponse.json(
-      { landingSettings: null, platformSettings: null, referralSettings: null, cmsTelegramRaw: '', cmsSupportEmail: 'support@kgfludo.com' },
+      { landingSettings: null, platformSettings: null, referralSettings: null, cmsTelegramRaw: '', cmsSupportEmail: '' },
       {
         status: 200,
         headers: {

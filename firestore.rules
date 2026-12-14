@@ -109,15 +109,20 @@ service cloud.firestore {
     //
     // Collection: settings/{settingId}
     // Documents:
-    //   - Public/App config: 'platform', 'landing_page', 'cms', 'referrals'
+    //   - Authenticated App/UI config: 'platform', 'landing_page', 'cms', 'referrals' (unauthenticated visitors fetch sanitized public config via /api/public-settings)
     //   - Sensitive Admin payment config: 'paymentConfig' (UPI ID, QR template, history)
-    // Access: Admins read all; non-admin/public read strictly restricted to ['platform', 'landing_page', 'referrals', 'cms'] (denying 'paymentConfig'); Admins may write non-paymentConfig settings docs.
+    // Access: Admins read all; authenticated users may read ONLY ['platform', 'landing_page', 'referrals', 'cms'] (denying 'paymentConfig'); unauthenticated direct Firestore reads denied; Admins may write non-paymentConfig settings docs.
     //
     // Collection: promoCodes/{codeId}
     // Access: Admins read/write/delete (validated); non-admins denied.
     //
     // Collection: supportTickets/{ticketId}
-    // Access: Owner reads and creates ('OPEN' status enforced); Admins read/update/delete.
+    // Access: Owner reads and creates ('OPEN' status enforced, authenticated + hasUserDoc() + isNotBanned()); Admins read/update/delete; unauthenticated access denied.
+    //
+    // Subcollection: supportTickets/{ticketId}/messages/{messageId}
+    // Fields: senderId, senderRole ('USER' | 'ADMIN' | 'SUPER_ADMIN'), senderName,
+    //   message, text, attachmentUrl, read, createdAt, updatedAt.
+    // Access: Ticket owner reads and creates ('USER' role, senderId == request.auth.uid, authenticated + hasUserDoc() + isNotBanned()); Admins read, create, and update; unauthenticated users and non-owners denied.
     //
     // Collection: auditLogs/{logId}
     // Access: Admins read all and create immutable audit logs; update and delete strictly forbidden.
@@ -390,6 +395,75 @@ service cloud.firestore {
         (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is number);
     }
 
+    // Verify parent support ticket exists and check ownership
+    function supportTicketExists(ticketId) {
+      return exists(/databases/$(database)/documents/supportTickets/$(ticketId));
+    }
+
+    function isSupportTicketOwner(ticketId) {
+      return isAuthenticated() &&
+        supportTicketExists(ticketId) &&
+        get(/databases/$(database)/documents/supportTickets/$(ticketId)).data.userId == request.auth.uid;
+    }
+
+    // Validates support ticket message schema and bounds (used for both create and update)
+    function isValidSupportMessageData() {
+      let allowedKeys = [
+        'senderId', 'senderRole', 'senderName',
+        'message', 'text', 'attachmentUrl',
+        'read', 'createdAt', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(allowedKeys) &&
+        hasRequiredFields(['senderId', 'senderRole', 'createdAt']) &&
+        request.resource.data.senderId is string &&
+        request.resource.data.senderId.size() >= 1 &&
+        request.resource.data.senderId.size() <= 128 &&
+        request.resource.data.senderRole is string &&
+        request.resource.data.senderRole in ['USER', 'ADMIN', 'SUPER_ADMIN'] &&
+        (
+          ('message' in request.resource.data && request.resource.data.message is string && request.resource.data.message.size() >= 1) ||
+          ('text' in request.resource.data && request.resource.data.text is string && request.resource.data.text.size() >= 1)
+        ) &&
+        isValidOptionalString('message', 1, 3000) &&
+        isValidOptionalString('text', 1, 3000) &&
+        isValidOptionalString('senderName', 1, 100) &&
+        isValidOptionalString('attachmentUrl', 1, 500) &&
+        (!('attachmentUrl' in request.resource.data) || request.resource.data.attachmentUrl.matches('^https://.*')) &&
+        (!('read' in request.resource.data) || request.resource.data.read is bool) &&
+        (request.resource.data.createdAt is number || request.resource.data.createdAt is timestamp) &&
+        (!(request.resource.data.createdAt is number) || request.resource.data.createdAt > 0) &&
+        (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is number || request.resource.data.updatedAt is timestamp) &&
+        (!('updatedAt' in request.resource.data) || !(request.resource.data.updatedAt is number) || request.resource.data.updatedAt > 0);
+    }
+
+    // Validates support message creation by ticket owner or admin
+    function isValidSupportMessageCreate(ticketId) {
+      return isValidSupportMessageData() &&
+        supportTicketExists(ticketId) && (
+          (
+            isSupportTicketOwner(ticketId) &&
+            hasUserDoc() &&
+            isNotBanned() &&
+            request.resource.data.senderId == request.auth.uid &&
+            request.resource.data.senderRole == 'USER'
+          ) || (
+            isAdmin() &&
+            request.resource.data.senderId == request.auth.uid &&
+            request.resource.data.senderRole in ['ADMIN', 'SUPER_ADMIN']
+          )
+        );
+    }
+
+    // Validates support message update by admin
+    function isValidAdminSupportMessageUpdate(ticketId) {
+      let mutableKeys = ['message', 'text', 'read', 'updatedAt'];
+      return isAdmin() &&
+        supportTicketExists(ticketId) &&
+        isValidSupportMessageData() &&
+        areImmutableFieldsUnchanged(['senderId', 'senderRole', 'senderName', 'attachmentUrl', 'createdAt']) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(mutableKeys);
+    }
+
     // Validates append-only admin audit log creation from client CMS
     function isValidClientAuditLogCreate() {
       let allowedKeys = ['action', 'target', 'adminName', 'adminUserId', 'details', 'timestamp'];
@@ -577,10 +651,11 @@ service cloud.firestore {
     }
 
     // 7. System Settings collection
-    // Public/client reads allowed ONLY for non-sensitive UI/platform docs;
+    // Authenticated client reads allowed ONLY for non-sensitive UI/platform docs;
+    // unauthenticated visitors load sanitized public landing settings via /api/public-settings;
     // 'paymentConfig' (admin UPI ID, QR templates, history) is strictly restricted to Admins.
     match /settings/{settingId} {
-      allow read: if (settingId in ['platform', 'landing_page', 'referrals', 'cms']) || isAdmin();
+      allow read: if (isAuthenticated() && settingId in ['platform', 'landing_page', 'referrals', 'cms']) || isAdmin();
       allow create, update: if isAdmin() && isValidSettingsDoc(settingId);
       allow delete: if false;
     }
@@ -599,6 +674,14 @@ service cloud.firestore {
       allow create: if isValidSupportTicketCreate();
       allow update: if isAdmin() && isValidAdminSupportTicketUpdate();
       allow delete: if isAdmin();
+
+      // Optional per-ticket message thread subcollection
+      match /messages/{messageId} {
+        allow read: if isAdmin() || isSupportTicketOwner(ticketId);
+        allow create: if isValidSupportMessageCreate(ticketId);
+        allow update: if isValidAdminSupportMessageUpdate(ticketId);
+        allow delete: if false;
+      }
     }
 
     // 10. Audit Logs, Payment Actions, and Withdrawal Actions collections
