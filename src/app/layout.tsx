@@ -46,6 +46,16 @@ export const metadata: Metadata = {
     description: "Play Ludo Classic & 1 Kill / 1 Goti Ludo online on KGF Ludo.",
     images: ["/images/kgf-ludo-logo.png"],
   },
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "48x48", type: "image/x-icon" },
+      { url: "/images/kgf-ludo-icon-96.png", sizes: "96x96", type: "image/png" },
+      { url: "/images/kgf-ludo-icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    shortcut: ["/favicon.ico"],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
+  manifest: "/manifest.webmanifest",
   ...(googleVerification
     ? {
         verification: {
@@ -63,6 +73,24 @@ export const metadata: Metadata = {
 import MaintenanceGuard from "@/components/MaintenanceGuard";
 import LiveMatchWatcher from "@/components/LiveMatchWatcher";
 import SingleToastLimiter from "@/components/SingleToastLimiter";
+
+const WEBSITE_JSON_LD = JSON.stringify({
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      name: "KGF Ludo",
+      alternateName: ["KGF LUDO", "kgf-ludo"],
+      url: `${siteUrl}/`,
+    },
+    {
+      "@type": "Organization",
+      name: "KGF Ludo",
+      url: `${siteUrl}/`,
+      logo: `${siteUrl}/images/kgf-ludo-icon.png`,
+    },
+  ],
+});
 
 const PREPAINT_GAME_MODE_SCRIPT = `
 (function(){
@@ -93,6 +121,10 @@ export default function RootLayout({
     <html lang="en" className="dark" suppressHydrationWarning>
       <head>
         <meta name="text-scale" content="scale" />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: WEBSITE_JSON_LD }}
+        />
         <script dangerouslySetInnerHTML={{ __html: PREPAINT_GAME_MODE_SCRIPT }} />
       </head>
       <body className={`${inter.className} kgf-app-shell text-white min-h-dvh`}>

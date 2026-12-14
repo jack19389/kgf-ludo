@@ -11,7 +11,16 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: "*",
-        allow: ["/", "/rules", "/register", "/support"],
+        allow: [
+          "/",
+          "/rules",
+          "/register",
+          "/support",
+          "/images/",
+          "/favicon.ico",
+          "/apple-touch-icon.png",
+          "/manifest.webmanifest",
+        ],
         disallow: [
           "/admin/",
           "/api/",
