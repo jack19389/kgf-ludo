@@ -6,6 +6,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Login from "@/components/Login";
+import BrandLogo from "@/components/BrandLogo";
 import { Trophy, Zap, ShieldCheck, ChevronRight, X, Gamepad2, Flame, Swords, Send, ExternalLink } from "lucide-react";
 import { useSettings } from "@/providers/SettingsProvider";
 import { useAuth } from "@/providers/AuthProvider";
@@ -68,11 +69,22 @@ export default function Home() {
       />
 
       {/* Header */}
-      <header className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-4 flex justify-between items-center z-10">
-        <h1 className="text-xl sm:text-3xl font-extrabold tracking-tighter neon-text-purple">KGF Ludo</h1>
+      <header className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-4 flex justify-between items-center gap-3 z-10">
+        <Link
+          href="/"
+          className="flex items-center shrink-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-purple"
+          aria-label="KGF Ludo Home"
+        >
+          <BrandLogo
+            priority
+            sizes="(max-width: 640px) 96px, (max-width: 1024px) 120px, 144px"
+            className="h-11 sm:h-14 lg:h-[72px] w-auto rounded-xl"
+          />
+          <span className="sr-only">KGF Ludo</span>
+        </Link>
         <button
           onClick={() => (user ? router.push("/dashboard") : setShowLogin(true))}
-          className="px-5 sm:px-6 py-2 min-h-[44px] rounded-full border border-neon-purple/50 text-neon-purple text-sm sm:text-base font-bold hover:bg-neon-purple hover:text-white transition-all shadow-[0_0_15px_rgba(157,78,221,0.3)]"
+          className="px-5 sm:px-6 py-2 min-h-[44px] rounded-full border border-neon-purple/50 text-neon-purple text-sm sm:text-base font-bold hover:bg-neon-purple hover:text-white transition-all shadow-[0_0_15px_rgba(157,78,221,0.3)] shrink-0"
         >
           {user ? "Dashboard" : "Login"}
         </button>
@@ -96,7 +108,7 @@ export default function Home() {
             </span>
           </div>
 
-          <h2
+          <h1
             className="text-[clamp(2.125rem,6vw+0.875rem,4.75rem)] font-black tracking-tight mb-4 sm:mb-6 leading-[1.1]"
             dangerouslySetInnerHTML={{
               __html: sanitizeHtml(
@@ -346,6 +358,14 @@ export default function Home() {
 
       {/* Footer */}
       <footer className="z-10 border-t border-gray-800 bg-[#0f0f13] px-4 pt-8 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] text-center text-gray-500 text-xs sm:text-sm">
+        <div className="flex justify-center mb-4">
+          <Link href="/" aria-label="KGF Ludo" className="inline-flex rounded-xl">
+            <BrandLogo
+              sizes="120px"
+              className="h-12 sm:h-14 w-auto rounded-xl"
+            />
+          </Link>
+        </div>
         <div className="flex justify-center gap-4 sm:gap-6 mb-4 flex-wrap items-center">
           <a href="#" className="hover:text-white transition-colors py-1">Terms of Service</a>
           <a href="#" className="hover:text-white transition-colors py-1">Privacy Policy</a>

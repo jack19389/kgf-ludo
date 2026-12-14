@@ -21,6 +21,7 @@ const googleVerification =
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
+  applicationName: "KGF Ludo",
   title: "KGF Ludo - Premium Ludo Platform",
   description: "Play Ludo Classic & 1 Kill / 1 Goti Ludo online on KGF Ludo, win real coins, and enjoy fast secure withdrawals.",
   keywords: ["KGF Ludo", "Ludo Classic", "1 Kill Ludo", "1 Goti Ludo", "Online Ludo"],
@@ -30,6 +31,20 @@ export const metadata: Metadata = {
     url: siteUrl,
     siteName: "KGF Ludo",
     type: "website",
+    images: [
+      {
+        url: "/images/kgf-ludo-logo.png",
+        width: 1024,
+        height: 682,
+        alt: "KGF Ludo Official Logo",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "KGF Ludo - Premium Ludo Platform",
+    description: "Play Ludo Classic & 1 Kill / 1 Goti Ludo online on KGF Ludo.",
+    images: ["/images/kgf-ludo-logo.png"],
   },
   ...(googleVerification
     ? {

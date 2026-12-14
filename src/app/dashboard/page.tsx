@@ -13,6 +13,7 @@ import { db } from "@/lib/firebase/config";
 import { collection, doc, onSnapshot, query, updateDoc, where } from "firebase/firestore";
 import { GAME_MODES, OPEN_PUBLIC_GAME_STATUSES, isRecordInGameMode } from "@/lib/matches/constants";
 import LudoClassicSection from "./components/LudoClassicSection";
+import BrandLogo from "@/components/BrandLogo";
 
 export default function Dashboard() {
   const { user, profile, loading } = useAuth();
@@ -142,7 +143,15 @@ export default function Dashboard() {
     <div className="max-w-6xl mx-auto space-y-6 sm:space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
       {/* Header Profile Section */}
       <div className="flex flex-col md:flex-row gap-4 sm:gap-6 items-start md:items-center justify-between">
-        <div className="flex items-center gap-3 sm:gap-4">
+        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+          <Link href="/dashboard" className="hidden md:flex items-center shrink-0 rounded-xl" title="KGF Ludo">
+            <BrandLogo
+              priority
+              sizes="120px"
+              className="h-12 lg:h-14 w-auto rounded-xl"
+            />
+          </Link>
+          <div className="hidden md:block h-9 w-px bg-white/10 shrink-0" aria-hidden="true" />
           <div
             className={`w-12 h-12 sm:w-16 sm:h-16 rounded-full bg-gradient-to-tr p-0.5 sm:p-1 shrink-0 ${isOneKillMode ? "from-[#7E22CE] to-[#C026D3]" : "from-neon-purple to-neon-pink"
               }`}

@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, Suspense } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import Login from "@/components/Login";
+import BrandLogo from "@/components/BrandLogo";
 import { motion } from "framer-motion";
 
 function RegisterContent() {
@@ -31,13 +33,20 @@ function RegisterContent() {
       />
 
       <div className="w-full max-w-md relative z-10">
-        <div className="text-center mb-5 sm:mb-6">
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight neon-text-purple">KGF Ludo</h1>
+        <div className="text-center mb-5 sm:mb-6 flex flex-col items-center">
+          <Link href="/" className="inline-flex rounded-2xl mb-2" aria-label="KGF Ludo Home">
+            <BrandLogo
+              priority
+              sizes="(max-width: 640px) 140px, 180px"
+              className="h-16 sm:h-20 w-auto rounded-2xl"
+            />
+          </Link>
+          <h1 className="sr-only">KGF Ludo Registration</h1>
           <p className="text-gray-400 text-xs sm:text-sm mt-1">Create an account to claim your referral bonuses and play!</p>
         </div>
 
         <div className="bg-[#12121c] border border-white/10 rounded-2xl p-2 sm:p-4 shadow-2xl backdrop-blur-xl">
-          <Login />
+          <Login showLogo={false} />
         </div>
       </div>
     </main>

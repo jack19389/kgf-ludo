@@ -22,7 +22,7 @@ const defaultCMSState: CMSState = {
   terms: `1. Acceptance of Terms\nBy accessing KGF Ludo, you agree to be bound by these Terms of Service. All games involve real digital coins.\n\n2. Fair Play & Anti-Cheat\nAny use of automated tools, emulators with altered physics, or multi-accounting is strictly prohibited and subject to immediate coin forfeiture.`,
   privacy: `We collect your phone number and payment references strictly to facilitate deposit verification and withdrawals. We do not sell your personal data to any third parties. All transactions are protected via SSL and server-side verification.`,
   responsibleGaming: `Play responsibly. Only participate with amounts you are comfortable with. If you feel you need a cooldown period or wish to suspend your account, please reach out to customer support.`,
-  logoUrl: "/logo.png",
+  logoUrl: "/images/kgf-ludo-logo.png",
   platformName: "KGF Ludo",
   supportEmail: "support@kgfludo.com",
   discordUrl: "https://discord.gg/kgfludo",

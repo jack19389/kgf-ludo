@@ -8,6 +8,7 @@ import Link from "next/link";
 import toast from "react-hot-toast";
 import { useState } from "react";
 import ProfilePhotoPickerModal from "@/components/ProfilePhotoPickerModal";
+import BrandLogo from "@/components/BrandLogo";
 
 export default function ProfilePage() {
   const { profile, user } = useAuth();
@@ -70,9 +71,17 @@ export default function ProfilePage() {
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 sm:space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
-      <div className="flex items-center gap-3 mb-4 sm:mb-6">
-        <UserIcon className="text-neon-purple shrink-0" size={28} />
-        <h2 className="text-2xl sm:text-3xl font-bold">My Profile</h2>
+      <div className="flex items-center justify-between gap-3 mb-4 sm:mb-6 flex-wrap">
+        <div className="flex items-center gap-3">
+          <UserIcon className="text-neon-purple shrink-0" size={28} />
+          <h2 className="text-2xl sm:text-3xl font-bold">My Profile</h2>
+        </div>
+        <Link href="/dashboard" className="shrink-0 rounded-xl" title="KGF Ludo">
+          <BrandLogo
+            sizes="(max-width: 640px) 84px, 112px"
+            className="h-10 sm:h-12 w-auto rounded-xl"
+          />
+        </Link>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

@@ -26,6 +26,7 @@ import {
 } from "@/lib/hooks/useUnreadNotifications";
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import BrandLogo from "@/components/BrandLogo";
 
 export default function Navigation() {
   const pathname = usePathname();
@@ -66,18 +67,16 @@ export default function Navigation() {
           }`}
       >
         <div className="mb-8 flex items-center justify-between gap-2">
-          <Link href="/dashboard" className="min-w-0">
-            <h1
-              className={`text-2xl font-extrabold tracking-tight ${isOneKillMode
-                ? "text-transparent bg-clip-text bg-gradient-to-r from-[#B76CFF] via-[#E0B3FF] to-[#D946EF]"
-                : "neon-text-purple"
-                }`}
-            >
-              KGF Ludo
-            </h1>
+          <Link href="/dashboard" className="min-w-0 flex items-center rounded-xl" title="KGF Ludo">
+            <BrandLogo
+              priority
+              sizes="140px"
+              className="h-14 xl:h-16 w-auto max-w-full rounded-xl"
+            />
+            <span className="sr-only">KGF Ludo</span>
           </Link>
           {isOneKillMode && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#191124] border border-[#49305F] text-[10px] font-extrabold text-[#E0B3FF] uppercase">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#191124] border border-[#49305F] text-[10px] font-extrabold text-[#E0B3FF] uppercase shrink-0">
               <Flame size={11} className="text-[#B76CFF]" /> 1 Kill
             </span>
           )}
@@ -220,17 +219,14 @@ export default function Navigation() {
       >
         <Link
           href="/dashboard"
-          className="mb-4 flex flex-col items-center gap-1"
+          className="mb-4 flex flex-col items-center gap-1.5 w-full rounded-xl"
           title="KGF Ludo"
         >
-          <span
-            className={`text-base font-black tracking-tighter ${isOneKillMode
-              ? "text-transparent bg-clip-text bg-gradient-to-r from-[#B76CFF] to-[#D946EF]"
-              : "neon-text-purple"
-              }`}
-          >
-            KGF
-          </span>
+          <BrandLogo
+            sizes="64px"
+            className="w-16 h-auto rounded-lg"
+          />
+          <span className="sr-only">KGF Ludo</span>
           {isOneKillMode && (
             <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#191124] border border-[#49305F] text-[9px] font-extrabold text-[#E0B3FF]">
               <Flame size={9} className="text-[#B76CFF]" /> 1K
@@ -315,16 +311,14 @@ export default function Navigation() {
           className={`fixed top-0 left-0 right-0 z-40 kgf-mobile-header backdrop-blur-md border-b shadow-lg pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] pt-[env(safe-area-inset-top,0px)] h-[calc(3.75rem+env(safe-area-inset-top,0px))] flex items-center justify-between gap-2 transition-colors duration-300 ${isOneKillMode ? "border-[#49305F] bg-[#140E1D]" : "border-gray-800/80"
             }`}
         >
-          <div className="flex items-center gap-2 min-w-0">
-            <Link href="/dashboard" className="truncate">
-              <h1
-                className={`text-lg sm:text-xl font-extrabold tracking-tight text-transparent bg-clip-text bg-gradient-to-r whitespace-nowrap ${isOneKillMode
-                  ? "from-[#B76CFF] via-[#E0B3FF] to-[#D946EF]"
-                  : "from-neon-purple to-neon-pink"
-                  }`}
-              >
-                KGF Ludo
-              </h1>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Link href="/dashboard" className="flex items-center shrink-0 rounded-lg" title="KGF Ludo">
+              <BrandLogo
+                priority
+                sizes="90px"
+                className="h-10 w-auto rounded-lg"
+              />
+              <span className="sr-only">KGF Ludo</span>
             </Link>
             {isOneKillMode && (
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#191124] border border-[#49305F] text-[9px] font-extrabold text-[#E0B3FF] uppercase shrink-0">
@@ -420,7 +414,13 @@ export default function Navigation() {
                   className={`flex justify-between items-center mb-5 pb-3 border-b ${isOneKillMode ? "border-[#49305F]" : "border-gray-800"
                     }`}
                 >
-                  <span className="font-bold text-base text-white">Menu</span>
+                  <Link href="/dashboard" onClick={() => setIsMobileMenuOpen(false)} className="flex items-center gap-2 rounded-lg" title="KGF Ludo">
+                    <BrandLogo
+                      sizes="96px"
+                      className="h-10 w-auto rounded-lg"
+                    />
+                    <span className="sr-only">KGF Ludo Navigation Menu</span>
+                  </Link>
                   <button
                     onClick={() => setIsMobileMenuOpen(false)}
                     className="p-2 text-gray-400 hover:text-white bg-white/5 rounded-full min-w-[44px] min-h-[44px] flex items-center justify-center active:scale-95"

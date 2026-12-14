@@ -4,6 +4,7 @@ import { useSettings } from "@/providers/SettingsProvider";
 import { useAuth } from "@/providers/AuthProvider";
 import { usePathname } from "next/navigation";
 import { AlertTriangle, Hammer, Megaphone } from "lucide-react";
+import BrandLogo from "@/components/BrandLogo";
 
 export default function MaintenanceGuard({ children }: { children: React.ReactNode }) {
   const { platformSettings, loading: settingsLoading } = useSettings();
@@ -62,6 +63,11 @@ export default function MaintenanceGuard({ children }: { children: React.ReactNo
             announcements.length === 0 ? "pt-[max(2rem,env(safe-area-inset-top,0px))]" : ""
           } pb-[max(2rem,env(safe-area-inset-bottom,0px))]`}
         >
+          <BrandLogo
+            priority
+            sizes="140px"
+            className="h-14 sm:h-16 w-auto rounded-xl mb-5"
+          />
           <div className="w-20 h-20 sm:w-24 sm:h-24 bg-neon-purple/20 rounded-full flex items-center justify-center mb-6 border border-neon-purple/50 shadow-[0_0_30px_rgba(139,92,246,0.3)]">
             <Hammer className="text-neon-purple w-10 h-10 sm:w-12 sm:h-12" />
           </div>

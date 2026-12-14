@@ -7,8 +7,9 @@ import toast from "react-hot-toast";
 import { useRouter } from "next/navigation";
 import { Gift } from "lucide-react";
 import { isValidTenDigitPhone, sanitizePhoneInput } from "@/lib/utils/phone";
+import BrandLogo from "@/components/BrandLogo";
 
-export default function Login() {
+export default function Login({ showLogo = true }: { showLogo?: boolean }) {
   const [mode, setMode] = useState<"LOGIN" | "REGISTER" | "FORGOT_PASSWORD">("LOGIN");
   const [name, setName] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
@@ -170,8 +171,17 @@ export default function Login() {
 
   return (
     <div className="w-full max-w-md mx-auto glass-card p-5 sm:p-8 neon-border">
-      <h2 className="text-xl sm:text-3xl font-bold mb-5 sm:mb-6 text-center neon-text-purple pr-8 sm:pr-0">
-        {mode === "LOGIN" && "KGF Ludo Login"}
+      {showLogo && (
+        <div className="flex justify-center mb-3 pr-8 sm:pr-0">
+          <BrandLogo
+            priority
+            sizes="140px"
+            className="h-14 sm:h-16 w-auto rounded-xl"
+          />
+        </div>
+      )}
+      <h2 className="text-xl sm:text-2xl font-bold mb-5 sm:mb-6 text-center neon-text-purple pr-8 sm:pr-0">
+        {mode === "LOGIN" && "Player Login"}
         {mode === "REGISTER" && "CREATE ACCOUNT"}
         {mode === "FORGOT_PASSWORD" && "RESET PASSWORD"}
       </h2>

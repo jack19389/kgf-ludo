@@ -8,7 +8,6 @@ import {
   ArrowUp,
   Bell,
   Camera,
-  Crown,
   Flame,
   Gamepad2,
   KeyRound,
@@ -23,6 +22,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/providers/AuthProvider";
 import { useGameMode } from "@/providers/GameModeProvider";
+import BrandLogo from "@/components/BrandLogo";
 
 interface RuleSection {
   id: string;
@@ -316,15 +316,11 @@ export default function RulesPage() {
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-5">
           <div className="flex items-center gap-3.5">
-            <div
-              className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center shrink-0 border ${
-                isOneKillMode
-                  ? "bg-[#191124] border-[#B76CFF]/60 text-[#E0B3FF]"
-                  : "bg-gradient-to-br from-neon-purple/25 to-neon-pink/25 border-neon-purple/50 text-yellow-400"
-              }`}
-            >
-              <Crown size={28} />
-            </div>
+            <BrandLogo
+              priority
+              sizes="(max-width: 640px) 84px, 112px"
+              className="h-12 sm:h-14 w-auto rounded-xl shrink-0"
+            />
             <div>
               <h1
                 className={`text-xl sm:text-3xl font-black tracking-tight ${
@@ -333,7 +329,7 @@ export default function RulesPage() {
                     : "neon-text-purple"
                 }`}
               >
-                🎮 👑 KGF LUDO
+                KGF LUDO
               </h1>
               <h2 className="text-sm sm:text-lg font-extrabold text-white mt-0.5">
                 🏆 गेम के नियम एवं खिलाड़ी दिशानिर्देश

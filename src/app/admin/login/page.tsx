@@ -11,6 +11,7 @@ import {
   registerAdminSessionWithServer,
   reportFailedAdminLogin,
 } from "@/lib/admin/clientSession";
+import BrandLogo from "@/components/BrandLogo";
 
 export default function AdminLoginPage() {
   const [email, setEmail] = useState("");
@@ -75,10 +76,16 @@ export default function AdminLoginPage() {
       <div className="bg-[#0a0a0f] border border-gray-800 p-6 sm:p-8 rounded-2xl w-full max-w-md shadow-2xl relative z-10 animate-in fade-in zoom-in-95 duration-500">
         
         <div className="flex flex-col items-center mb-8">
-          <div className="w-16 h-16 bg-neon-purple/10 border border-neon-purple/30 rounded-2xl flex items-center justify-center mb-4 shadow-[0_0_15px_rgba(139,92,246,0.3)]">
-            <ShieldCheck className="text-neon-purple" size={32} />
+          <BrandLogo
+            priority
+            sizes="160px"
+            className="h-16 sm:h-20 w-auto rounded-2xl mb-3 shadow-[0_0_20px_rgba(139,92,246,0.28)]"
+          />
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-neon-purple/10 border border-neon-purple/30 text-xs font-black uppercase tracking-widest text-white">
+            <ShieldCheck className="text-neon-pink" size={14} />
+            <span>Admin Secure Portal</span>
           </div>
-          <h1 className="text-xl sm:text-2xl font-black text-white tracking-wider uppercase text-center">KGF Ludo <span className="text-neon-pink">SECURE</span></h1>
+          <h1 className="sr-only">KGF Ludo Admin Login</h1>
           <p className="text-gray-400 text-sm mt-2 text-center">Restricted Access. Admins Only.</p>
         </div>
 

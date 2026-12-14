@@ -27,6 +27,7 @@ import {
   registerAdminSessionWithServer,
   sendAdminSessionHeartbeat,
 } from "@/lib/admin/clientSession";
+import BrandLogo from "@/components/BrandLogo";
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const { user, profile, loading } = useAuth();
@@ -428,12 +429,19 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               </span>
             )}
           </button>
-          <div className="min-w-0">
-            <p className="text-xs font-black text-white tracking-wider leading-tight truncate">
-              KGF Ludo <span className="text-neon-pink">ADMIN</span>
-            </p>
-            <p className="text-[11px] font-medium text-neon-purple truncate">{currentPageName}</p>
-          </div>
+          <Link href="/admin" className="flex items-center gap-2 min-w-0">
+            <BrandLogo
+              priority
+              sizes="84px"
+              className="h-9 sm:h-10 w-auto rounded-lg shrink-0"
+            />
+            <div className="min-w-0">
+              <p className="text-[10px] font-black text-neon-pink tracking-wider uppercase leading-none">
+                ADMIN
+              </p>
+              <p className="text-[11px] font-medium text-neon-purple truncate mt-0.5">{currentPageName}</p>
+            </div>
+          </Link>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-neon-purple/15 text-neon-purple border border-neon-purple/30 shrink-0">
@@ -457,9 +465,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <div ref={scrollerRef} className="admin-drawer-scroller">
           <aside ref={sheetRef} className="admin-drawer-sheet bg-[#111118] border-r border-gray-800 flex flex-col">
             <div className="px-4 py-4 border-b border-gray-800 flex items-center justify-between gap-2">
-              <h2 className="text-base font-black text-white tracking-wider">
-                KGF Ludo <span className="text-neon-pink">ADMIN</span>
-              </h2>
+              <Link href="/admin" onClick={closeDrawer} className="flex items-center gap-2.5 min-w-0">
+                <BrandLogo
+                  sizes="96px"
+                  className="h-10 w-auto rounded-lg shrink-0"
+                />
+                <span className="px-2 py-0.5 rounded-md bg-neon-pink/15 border border-neon-pink/35 text-[10px] font-black text-neon-pink tracking-wider uppercase">
+                  ADMIN
+                </span>
+              </Link>
               <button
                 ref={closeBtnRef}
                 type="button"
@@ -478,10 +492,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
       {/* Laptop / Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-64 lg:shrink-0 bg-[#111118] border-r border-gray-800 flex-col lg:sticky lg:top-0 lg:h-dvh">
-        <div className="p-6">
-          <h1 className="text-xl font-black text-white tracking-wider">
-            KGF Ludo <span className="text-neon-pink">ADMIN</span>
-          </h1>
+        <div className="p-5 pb-4 border-b border-gray-800/80">
+          <Link href="/admin" className="flex items-center justify-between gap-2 min-w-0">
+            <BrandLogo
+              priority
+              sizes="128px"
+              className="h-12 w-auto rounded-xl shrink-0"
+            />
+            <span className="px-2 py-0.5 rounded-md bg-neon-pink/15 border border-neon-pink/35 text-[10px] font-black text-neon-pink tracking-widest uppercase shrink-0">
+              ADMIN
+            </span>
+          </Link>
         </div>
         {renderSidebarNav()}
       </aside>
