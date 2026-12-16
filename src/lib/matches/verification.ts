@@ -28,6 +28,11 @@ import {
 import { processMatchReferralCommissionInTransaction } from '@/lib/referral/service';
 import { DEFAULT_REFERRAL_SETTINGS } from '@/lib/referral/types';
 import { applyWalletCredit, applyWalletPenalty } from '@/lib/wallet/balance';
+import {
+  PLATFORM_FEE_EARNINGS_COLLECTION,
+  buildPlatformFeeEarningRecord,
+  getPlatformFeeDocId,
+} from '@/lib/admin/platformFees';
 
 export const ADMIN_SETTLEMENT_ROLES = ['ADMIN', 'SUPER_ADMIN', 'REVIEWER', 'MODERATOR'];
 
@@ -798,6 +803,8 @@ export async function executeAtomicSettlementInTransaction(
   const gameMode = normalizeGameMode(matchData.gameMode);
   const settlementId = `STL_${matchId}`;
   const settlementRef = db.collection('settlements').doc(settlementId);
+  const feeEarningId = getPlatformFeeDocId(matchId);
+  const feeEarningRef = db.collection(PLATFORM_FEE_EARNINGS_COLLECTION).doc(feeEarningId);
 
   const playerAId = matchData.playerA;
   const playerBId = matchData.playerB;
@@ -814,17 +821,30 @@ export async function executeAtomicSettlementInTransaction(
     playerBId && !isMockOpponent(playerBId) ? getUserMatchmakingLockRef(db, playerBId) : null;
 
   // ALL TRANSACTION READS FIRST
-  const [settlementDoc, playerADoc, playerBDoc, publicGameDoc, playerALockDoc, playerBLockDoc] =
-    await Promise.all([
-      transaction.get(settlementRef),
-      playerARef ? transaction.get(playerARef) : Promise.resolve(null),
-      playerBRef ? transaction.get(playerBRef) : Promise.resolve(null),
-      publicGameRef ? transaction.get(publicGameRef) : Promise.resolve(null),
-      playerALockRef ? transaction.get(playerALockRef) : Promise.resolve(null),
-      playerBLockRef ? transaction.get(playerBLockRef) : Promise.resolve(null),
-    ]);
+  const [
+    settlementDoc,
+    feeEarningDoc,
+    playerADoc,
+    playerBDoc,
+    publicGameDoc,
+    playerALockDoc,
+    playerBLockDoc,
+  ] = await Promise.all([
+    transaction.get(settlementRef),
+    transaction.get(feeEarningRef),
+    playerARef ? transaction.get(playerARef) : Promise.resolve(null),
+    playerBRef ? transaction.get(playerBRef) : Promise.resolve(null),
+    publicGameRef ? transaction.get(publicGameRef) : Promise.resolve(null),
+    playerALockRef ? transaction.get(playerALockRef) : Promise.resolve(null),
+    playerBLockRef ? transaction.get(playerBLockRef) : Promise.resolve(null),
+  ]);
 
-  if (settlementDoc.exists || matchData.settled === true || FINALIZED_MATCH_STATUSES.includes(matchData.status)) {
+  if (
+    settlementDoc.exists ||
+    feeEarningDoc.exists ||
+    matchData.settled === true ||
+    FINALIZED_MATCH_STATUSES.includes(matchData.status)
+  ) {
     return {
       alreadySettled: true,
       settlementId,
@@ -1077,6 +1097,37 @@ export async function executeAtomicSettlementInTransaction(
     finalPlatformFee,
     createdAt: now,
   });
+
+  // Record one immutable platform fee ledger doc ONLY for verified winning match settlements
+  if (isWinnerMode && params.winnerId && !feeEarningDoc.exists) {
+    const winnerName =
+      params.winnerId === playerAId
+        ? matchData.playerAName
+        : params.winnerId === playerBId
+          ? matchData.playerBName
+          : null;
+    const feeRecord = buildPlatformFeeEarningRecord({
+      matchId,
+      displayMatchId: String(matchData.matchId || matchId),
+      settlementId,
+      gameMode,
+      entryAmount,
+      poolAmount,
+      feePercent,
+      originalPlatformFee,
+      referralCommissionPercentage,
+      referralCommissionAmount,
+      finalPlatformFee,
+      winnerPrize: finalWinnerPrize,
+      winnerExtraWinningAmount,
+      winnerId: params.winnerId,
+      winnerName: winnerName || 'Player',
+      settledAt: now,
+      decisionMethod: params.decisionMethod,
+      settledBy: params.actorId,
+    });
+    transaction.set(feeEarningRef, feeRecord);
+  }
 
   const prevHistory = Array.isArray(matchData.statusHistory) ? matchData.statusHistory : [];
   const addedHistory = [

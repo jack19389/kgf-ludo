@@ -6,7 +6,7 @@ import {
   LayoutDashboard, Users, CreditCard, Swords, AlertOctagon, Settings, LogOut,
   LineChart, ScrollText, ShieldAlert, UserCog, Activity, LifeBuoy, FileClock,
   Gift, DownloadCloud, FileSignature, HardDrive, Flame, ArrowDownToLine, Share2,
-  Menu, X, Lock
+  Menu, X, Lock, IndianRupee
 } from "lucide-react";
 import { useAuth } from "@/providers/AuthProvider";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -303,6 +303,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       title: "Analytics & Ledger",
       items: [
         { name: "Dashboard", href: "/admin", icon: LayoutDashboard },
+        { name: "Platform Fee Earnings", href: "/admin/platform-fees", icon: IndianRupee },
         { name: "Transaction Ledger", href: "/admin/ledger", icon: ScrollText },
         { name: "Platform Analytics", href: "/admin/analytics", icon: LineChart },
         { name: "Export Reports", href: "/admin/reports", icon: DownloadCloud },

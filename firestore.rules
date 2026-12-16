@@ -180,6 +180,19 @@ service cloud.firestore {
     //   ipAddress, approximateLocation, details, actorUid, actorEmail, timestamp.
     // Access: Super Admins read only; normal admins and non-admins denied; all client writes strictly forbidden (Admin SDK only).
     //
+    // Collection: platformFeeEarnings/{feeId}
+    // Document ID: FEE_{matchId} (deterministic per settled winning match)
+    // Purpose: Server-only immutable platform fee earnings ledger populated atomically inside
+    //   `settleMatchInTransaction` via Firebase Admin SDK.
+    // Fields: transactionId, settlementId, matchId, displayMatchId, gameMode ('CLASSIC' | 'ONE_KILL'),
+    //   gameModeLabel, entryAmount, poolAmount, feePercent, originalPlatformFee,
+    //   referralCommissionPercentage, referralCommissionDeducted, finalPlatformFee,
+    //   winnerPrize, winnerExtraWinningAmount, winnerId, winnerName, settledAt, settledAtIso,
+    //   settledDateIst, settledMonthIst, settledDateDisplay, settledTimeDisplay,
+    //   status ('SETTLED'), decisionMethod, settledBy, immutable, source, createdAt.
+    // Access: Admins ('ADMIN' | 'SUPER_ADMIN', active/unbanned) read only; ordinary users and reviewers denied;
+    //   all client creates, updates, and deletes strictly forbidden (Admin SDK only).
+    //
     // ===============================================================
 
     // ===============================================================
@@ -922,7 +935,15 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
-    // 21. Default Deny Fallback
+    // 21. Platform Fee Earnings ledger (immutable, Admin SDK writes only)
+    // Strictly readable by active Admins ('ADMIN' | 'SUPER_ADMIN'); ordinary users and reviewers denied;
+    // zero client code can create, update, or delete historical fee records.
+    match /platformFeeEarnings/{feeId} {
+      allow read: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // 22. Default Deny Fallback
     match /{document=**} {
       allow read, write: if false;
     }
