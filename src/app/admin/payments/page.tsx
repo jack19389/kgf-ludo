@@ -1,16 +1,16 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { CreditCard, CheckCircle, XCircle, Search, Clock, Image as ImageIcon, Undo2, Settings, Copy, X, ShieldCheck } from "lucide-react";
 import toast from "react-hot-toast";
 import { useAuth } from "@/providers/AuthProvider";
 import { sanitizeUrl } from "@/lib/utils/sanitize";
-import { QR_DEPOSIT_MAX_AMOUNT } from "@/lib/payments/depositRules";
+import { isDepositRequestExpired, QR_DEPOSIT_MAX_AMOUNT } from "@/lib/payments/depositRules";
 
 export default function AdminPaymentsPage() {
   const { user } = useAuth();
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<"ALL" | "PENDING" | "AWAITING_ADMIN" | "VERIFIED" | "REJECTED">("AWAITING_ADMIN");
+  const [filter, setFilter] = useState<"ALL" | "PENDING" | "AWAITING_ADMIN" | "VERIFIED" | "REJECTED" | "CANCELLED">("AWAITING_ADMIN");
   const [payments, setPayments] = useState<any[]>([]);
   const [usersMap, setUsersMap] = useState<Record<string, any>>({});
   const [loading, setLoading] = useState(true);
@@ -20,6 +20,8 @@ export default function AdminPaymentsPage() {
   const [rejectTarget, setRejectTarget] = useState<any | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const [previewScreenshotUrl, setPreviewScreenshotUrl] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const expireSweepAttemptedRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     let cancelled = false;
@@ -43,6 +45,67 @@ export default function AdminPaymentsPage() {
       unsubscribe();
     };
   }, []);
+
+  // Sweep any stale payments older than 15 minutes on load and whenever a row crosses expiresAt
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+
+    const triggerSweep = async () => {
+      try {
+        const token = await user.getIdToken();
+        if (cancelled || !token) return;
+        await fetch("/api/payments/expire", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ scope: "all" }),
+        });
+      } catch {
+        // Ignore transient network errors
+      }
+    };
+
+    void triggerSweep();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  useEffect(() => {
+    const activeItems = payments.filter(
+      (p) => (p.status === "AWAITING_ADMIN" || p.status === "PENDING") && Number(p.expiresAt) > 0
+    );
+    if (activeItems.length === 0) return;
+
+    const ticker = setInterval(() => {
+      const currentNow = Date.now();
+      setNowMs(currentNow);
+
+      const newlyExpired = activeItems
+        .filter((p) => isDepositRequestExpired(p, currentNow) && !expireSweepAttemptedRef.current.has(p.orderId || p.id))
+        .map((p) => p.orderId || p.id);
+
+      if (newlyExpired.length > 0 && user) {
+        newlyExpired.forEach((id) => expireSweepAttemptedRef.current.add(id));
+        user.getIdToken().then((token) => {
+          fetch("/api/payments/expire", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ scope: "all" }),
+          }).catch(() => {});
+        });
+      }
+    }, 1000);
+
+    return () => clearInterval(ticker);
+  }, [payments, user]);
 
   useEffect(() => {
     let cancelled = false;
@@ -72,6 +135,67 @@ export default function AdminPaymentsPage() {
       unsubscribe();
     };
   }, []);
+
+  // Sweep any stale payments older than 15 minutes on load and whenever a row crosses expiresAt
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+
+    const triggerSweep = async () => {
+      try {
+        const token = await user.getIdToken();
+        if (cancelled || !token) return;
+        await fetch("/api/payments/expire", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ scope: "all" }),
+        });
+      } catch {
+        // Ignore transient network errors
+      }
+    };
+
+    void triggerSweep();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  useEffect(() => {
+    const activeItems = payments.filter(
+      (p) => (p.status === "AWAITING_ADMIN" || p.status === "PENDING") && Number(p.expiresAt) > 0
+    );
+    if (activeItems.length === 0) return;
+
+    const ticker = setInterval(() => {
+      const currentNow = Date.now();
+      setNowMs(currentNow);
+
+      const newlyExpired = activeItems
+        .filter((p) => isDepositRequestExpired(p, currentNow) && !expireSweepAttemptedRef.current.has(p.orderId || p.id))
+        .map((p) => p.orderId || p.id);
+
+      if (newlyExpired.length > 0 && user) {
+        newlyExpired.forEach((id) => expireSweepAttemptedRef.current.add(id));
+        user.getIdToken().then((token) => {
+          fetch("/api/payments/expire", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ scope: "all" }),
+          }).catch(() => {});
+        });
+      }
+    }, 1000);
+
+    return () => clearInterval(ticker);
+  }, [payments, user]);
 
   const submitAction = async (
     action: 'VERIFY' | 'REJECT' | 'UNDO',
@@ -139,10 +263,11 @@ export default function AdminPaymentsPage() {
   });
 
   const stats = {
-    pending: payments.filter(p => p.status === 'PENDING').length,
-    awaiting: payments.filter(p => p.status === 'AWAITING_ADMIN').length,
+    pending: payments.filter(p => p.status === 'PENDING' && !isDepositRequestExpired(p, nowMs)).length,
+    awaiting: payments.filter(p => p.status === 'AWAITING_ADMIN' && !isDepositRequestExpired(p, nowMs)).length,
     verified: payments.filter(p => p.status === 'VERIFIED').length,
     rejected: payments.filter(p => p.status === 'REJECTED').length,
+    cancelled: payments.filter(p => p.status === 'CANCELLED').length,
     totalCoins: payments.filter(p => p.status === 'VERIFIED').reduce((acc, p) => acc + (p.creditedCoins || 0), 0)
   };
 
@@ -197,7 +322,7 @@ export default function AdminPaymentsPage() {
 
       {/* Tabs */}
       <div className="flex space-x-1 border-b border-gray-800 mb-6 overflow-x-auto no-scrollbar">
-        {["AWAITING_ADMIN", "PENDING", "VERIFIED", "REJECTED", "ALL"].map((f) => (
+        {["AWAITING_ADMIN", "PENDING", "VERIFIED", "REJECTED", "CANCELLED", "ALL"].map((f) => (
           <button
             key={f}
             onClick={() => setFilter(f as any)}
@@ -207,6 +332,11 @@ export default function AdminPaymentsPage() {
             {f === "AWAITING_ADMIN" && stats.awaiting > 0 && (
               <span className="px-1.5 py-0.5 rounded-full bg-yellow-500/20 text-yellow-400 text-[10px] font-black border border-yellow-500/40">
                 {stats.awaiting}
+              </span>
+            )}
+            {f === "CANCELLED" && stats.cancelled > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-gray-700/60 text-gray-300 text-[10px] font-black border border-gray-600/60">
+                {stats.cancelled}
               </span>
             )}
             {filter === f && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-neon-purple shadow-[0_0_10px_#8b5cf6]" />}
@@ -318,8 +448,21 @@ export default function AdminPaymentsPage() {
                         Reason: {p.rejectionReason}
                       </div>
                     )}
-                    {p.expiresAt < Date.now() && p.status === 'PENDING' && !p.utr && !p.screenshotUrl && (
-                      <div className="text-xs text-red-500 mt-2 font-bold">Expired</div>
+                    {p.cancellationReason && p.status === 'CANCELLED' && (
+                      <div className="text-xs text-gray-400 mt-2 max-w-[220px] break-words">
+                        {p.cancellationReason}
+                      </div>
+                    )}
+                    {(p.status === 'AWAITING_ADMIN' || p.status === 'PENDING') && Number(p.expiresAt) > 0 && (
+                      isDepositRequestExpired(p, nowMs) ? (
+                        <div className="text-xs text-red-500 mt-2 font-bold">
+                          Expired (Auto-cancelling...)
+                        </div>
+                      ) : (
+                        <div className="text-xs text-amber-300 mt-2 font-mono font-semibold">
+                          Auto-cancels in {Math.floor((Number(p.expiresAt) - nowMs) / 60000)}:{Math.floor(((Number(p.expiresAt) - nowMs) % 60000) / 1000).toString().padStart(2, '0')}
+                        </div>
+                      )
                     )}
                   </td>
                   <td className="px-6 py-4">
@@ -327,11 +470,11 @@ export default function AdminPaymentsPage() {
                     {p.status === 'AWAITING_ADMIN' && <span className="px-2 py-1 bg-yellow-500/10 text-yellow-500 rounded text-xs font-bold flex items-center gap-1 w-max"><Clock size={12} /> Awaiting Admin</span>}
                     {p.status === 'VERIFIED' && <span className="px-2 py-1 bg-green-500/10 text-green-400 rounded text-xs font-bold flex items-center gap-1 w-max"><CheckCircle size={12} /> Verified</span>}
                     {p.status === 'REJECTED' && <span className="px-2 py-1 bg-red-500/10 text-red-500 rounded text-xs font-bold flex items-center gap-1 w-max"><XCircle size={12} /> Rejected</span>}
-                    {p.status === 'CANCELLED' && <span className="px-2 py-1 bg-gray-500/10 text-gray-500 rounded text-xs font-bold flex items-center gap-1 w-max"><XCircle size={12} /> Cancelled</span>}
+                    {p.status === 'CANCELLED' && <span className="px-2 py-1 bg-gray-500/10 text-gray-400 rounded text-xs font-bold flex items-center gap-1 w-max"><XCircle size={12} /> {p.autoCancelled ? 'Auto-Cancelled' : 'Cancelled'}</span>}
                   </td>
                   <td className="px-6 py-4 text-right">
                     <div className="flex justify-end gap-2 flex-wrap w-max ml-auto">
-                      {(p.status === 'PENDING' || p.status === 'AWAITING_ADMIN') && (
+                      {(p.status === 'PENDING' || p.status === 'AWAITING_ADMIN') && !isDepositRequestExpired(p, nowMs) && (
                         <>
                           <button
                             disabled={actionLoading === p.orderId}

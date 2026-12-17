@@ -1,13 +1,15 @@
-export const MIN_DEPOSIT_AMOUNT = 1;
+export const MIN_DEPOSIT_AMOUNT = 100;
 export const MAX_DEPOSIT_AMOUNT = 100000;
 export const QR_DEPOSIT_MAX_AMOUNT = 2000;
+export const DEPOSIT_EXPIRY_MINUTES = 15;
+export const DEPOSIT_EXPIRY_MS = DEPOSIT_EXPIRY_MINUTES * 60 * 1000;
 export const DEPOSIT_DRAFTS_COLLECTION = 'depositDrafts';
 
 export type DepositMethod = 'QR_ONLY' | 'UPI_ID_MANUAL';
 
 /**
  * Determines the required deposit flow strictly from the requested amount:
- * - ₹1 to ₹2,000 (inclusive): QR Code only (do not show admin UPI ID)
+ * - ₹100 to ₹2,000 (inclusive): QR Code only (do not show admin UPI ID)
  * - Above ₹2,000: Admin UPI ID only + Screenshot Upload + UTR + Manual Admin Verification
  */
 export function resolveDepositMethod(amount: number): DepositMethod {
@@ -83,6 +85,21 @@ export function computeFractionalSlotAmount(baseAmount: number, deductionPaise: 
     return null;
   }
   return testAmount;
+}
+
+/**
+ * Returns true if a pending/awaiting deposit request has reached or passed its 15-minute deadline.
+ */
+export function isDepositRequestExpired(
+  record: { status?: string | null; expiresAt?: number | null } | null | undefined,
+  now: number = Date.now()
+): boolean {
+  if (!record) return false;
+  if (record.status !== 'AWAITING_ADMIN' && record.status !== 'PENDING' && record.status !== 'DRAFT') {
+    return false;
+  }
+  const expiresAt = Number(record.expiresAt || 0);
+  return Number.isFinite(expiresAt) && expiresAt > 0 && now >= expiresAt;
 }
 
 /**

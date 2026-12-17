@@ -25,11 +25,12 @@ test('count functions accurately count only actionable requests per admin sectio
   assert.equal(
     countAwaitingAdminPayments([
       { status: 'AWAITING_ADMIN' },
-      { status: 'AWAITING_ADMIN' },
+      { status: 'AWAITING_ADMIN', expiresAt: 2000 },
+      { status: 'AWAITING_ADMIN', expiresAt: 500 },
       { status: 'PENDING' },
       { status: 'VERIFIED' },
       { status: 'REJECTED' },
-    ]),
+    ], 1000),
     2
   );
 

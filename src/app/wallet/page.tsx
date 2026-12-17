@@ -71,9 +71,13 @@ function WalletContent() {
       if (saved?.paymentDetails?.expiresAt && saved.paymentDetails.expiresAt > Date.now()) {
         setPaymentDetails(saved.paymentDetails);
         if (saved.amount) setAmount(saved.amount);
-        setPaymentState(
-          saved.paymentDetails.depositMethod === "UPI_ID_MANUAL" ? "UPI_MANUAL" : "QR"
-        );
+        if (saved.paymentState === "SUBMITTED") {
+          setPaymentState("SUBMITTED");
+        } else {
+          setPaymentState(
+            saved.paymentDetails.depositMethod === "UPI_ID_MANUAL" ? "UPI_MANUAL" : "QR"
+          );
+        }
       } else {
         window.sessionStorage.removeItem(ACTIVE_DEPOSIT_STORAGE_KEY);
       }
@@ -81,6 +85,33 @@ function WalletContent() {
       // Ignore storage failures
     }
   }, []);
+
+  // Expire any stale deposit requests belonging to the user when opening Wallet
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    user.getIdToken().then((token) => {
+      if (cancelled || !token) return;
+      fetch("/api/payments/expire", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ scope: "user" }),
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!cancelled && data?.cancelledOrderIds?.length) {
+            window.dispatchEvent(new Event("wallet-updated"));
+          }
+        })
+        .catch(() => {});
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   useEffect(() => {
     if (!user) return;
@@ -105,12 +136,11 @@ function WalletContent() {
     };
   }, [user]);
 
-  // Real-time listener on active QR payment request so QR screen closes immediately
-  // whenever admin approves, rejects, or cancels the request.
-  // (>₹2,000 UPI_MANUAL requests are only created in paymentRequests once submitted.)
+  // Real-time listener on active payment request (both QR_ONLY and submitted UPI_ID_MANUAL)
+  // so the screen updates/closes immediately when admin approves, rejects, or 15-min timeout auto-cancels.
   useEffect(() => {
     const activeOrderId = paymentDetails?.orderId;
-    if (!user || !activeOrderId || paymentState !== "QR") {
+    if (!user || !activeOrderId || (paymentState !== "QR" && paymentState !== "SUBMITTED")) {
       return;
     }
 
@@ -170,6 +200,9 @@ function WalletContent() {
               setUtr("");
               setScreenshotUrl("");
               setPaymentState("INPUT");
+              if (data.autoCancelled) {
+                toast.error("Payment request cancelled — admin did not verify or reject within 15 minutes.");
+              }
               window.dispatchEvent(new Event("wallet-updated"));
             }
           },
@@ -187,17 +220,45 @@ function WalletContent() {
   }, [user, paymentDetails?.orderId, paymentDetails?.requestedCoins, paymentState]);
 
   useEffect(() => {
-    if ((paymentState === "QR" || paymentState === "UPI_MANUAL") && paymentDetails?.expiresAt) {
-      const interval = setInterval(() => {
+    if ((paymentState === "QR" || paymentState === "UPI_MANUAL" || paymentState === "SUBMITTED") && paymentDetails?.expiresAt) {
+      const updateTimer = () => {
         const remaining = Math.max(0, Math.floor((paymentDetails.expiresAt - Date.now()) / 1000));
         setTimeLeft(remaining);
+        return remaining;
+      };
+      const initialRemaining = updateTimer();
+      if (initialRemaining <= 0) {
+        setPaymentState("INPUT");
+        try {
+          window.sessionStorage.removeItem(ACTIVE_DEPOSIT_STORAGE_KEY);
+        } catch { }
+        toast.error("Payment request cancelled — 15-minute verification window expired.");
+        if (paymentDetails?.orderId) {
+          user?.getIdToken().then((token) => {
+            fetch('/api/payments/cancel', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${token}`
+              },
+              body: JSON.stringify({ orderId: paymentDetails.orderId })
+            }).finally(() => {
+              window.dispatchEvent(new Event("wallet-updated"));
+            });
+          });
+        }
+        return;
+      }
+
+      const interval = setInterval(() => {
+        const remaining = updateTimer();
         if (remaining <= 0) {
           clearInterval(interval);
           setPaymentState("INPUT");
           try {
             window.sessionStorage.removeItem(ACTIVE_DEPOSIT_STORAGE_KEY);
           } catch { }
-          toast.error("Payment request expired");
+          toast.error("Payment request cancelled — 15-minute verification window expired.");
           if (paymentDetails?.orderId) {
             user?.getIdToken().then((token) => {
               fetch('/api/payments/cancel', {
@@ -263,8 +324,14 @@ function WalletContent() {
 
   const handleAddCoins = async () => {
     const numericAmount = Number(amount);
-    if (!Number.isInteger(numericAmount) || numericAmount < MIN_DEPOSIT_AMOUNT || numericAmount > MAX_DEPOSIT_AMOUNT) {
+    if (!Number.isInteger(numericAmount)) {
       return toast.error(`Please enter a whole amount between ₹${MIN_DEPOSIT_AMOUNT} and ₹${MAX_DEPOSIT_AMOUNT.toLocaleString("en-IN")}`);
+    }
+    if (numericAmount < MIN_DEPOSIT_AMOUNT) {
+      return toast.error(`Minimum deposit amount is ₹${MIN_DEPOSIT_AMOUNT}`);
+    }
+    if (numericAmount > MAX_DEPOSIT_AMOUNT) {
+      return toast.error(`Maximum deposit amount is ₹${MAX_DEPOSIT_AMOUNT.toLocaleString("en-IN")}`);
     }
     setLoading(true);
 
@@ -403,12 +470,25 @@ function WalletContent() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to submit proof');
 
+      const updatedDetails = {
+        ...paymentDetails,
+        expiresAt: data.expiresAt || paymentDetails?.expiresAt,
+        submittedAt: data.submittedAt || Date.now(),
+      };
+      setPaymentDetails(updatedDetails);
       setPaymentState("SUBMITTED");
       try {
-        window.sessionStorage.removeItem(ACTIVE_DEPOSIT_STORAGE_KEY);
+        window.sessionStorage.setItem(
+          ACTIVE_DEPOSIT_STORAGE_KEY,
+          JSON.stringify({
+            amount: Number(paymentDetails?.requestedCoins || amount || 0),
+            paymentDetails: updatedDetails,
+            paymentState: "SUBMITTED",
+          })
+        );
       } catch { }
       window.dispatchEvent(new Event("wallet-updated"));
-      toast.success("Deposit request submitted for admin verification");
+      toast.success("Deposit request submitted for admin verification (valid for 15 minutes)");
     } catch (error: any) {
       toast.error(error.message || "Failed to submit proof");
     } finally {
@@ -584,7 +664,7 @@ function WalletContent() {
                   <label className="block text-sm text-gray-300 font-medium mb-2">Enter Amount (₹)</label>
                   <input
                     type="number"
-                    min="1"
+                    min={MIN_DEPOSIT_AMOUNT}
                     step="1"
                     value={amount}
                     onKeyDown={(e) => {
@@ -597,12 +677,12 @@ function WalletContent() {
                       if (val < 0) return;
                       setAmount(val ? Math.floor(val) : "");
                     }}
-                    placeholder="e.g. 500"
+                    placeholder={`e.g. 500 (Min ₹${MIN_DEPOSIT_AMOUNT})`}
                     className="w-full bg-[#0d0d14] border border-gray-700 rounded-xl p-4 text-2xl font-bold text-white placeholder-gray-600 focus:outline-none focus:border-purple-500 transition-colors"
                   />
                   <div className="flex flex-wrap items-center justify-between gap-2 mt-2">
-                    <p className="text-xs text-gray-400 font-medium">1 Rupee = 1 Coin</p>
-                    {Number(amount) > 0 && (
+                    <p className="text-xs text-gray-400 font-medium">Minimum add money: ₹{MIN_DEPOSIT_AMOUNT} • 1 Rupee = 1 Coin</p>
+                    {Number(amount) >= MIN_DEPOSIT_AMOUNT && (
                       <span
                         className={`text-[11px] font-bold px-2.5 py-1 rounded-full border ${
                           Number(amount) > QR_DEPOSIT_MAX_AMOUNT
@@ -612,10 +692,15 @@ function WalletContent() {
                       >
                         {Number(amount) > QR_DEPOSIT_MAX_AMOUNT
                           ? "Above ₹2,000: Admin UPI ID + Screenshot & UTR"
-                          : "₹1 – ₹2,000: QR Code Only"}
+                          : `₹${MIN_DEPOSIT_AMOUNT} – ₹2,000: QR Code Only`}
                       </span>
                     )}
                   </div>
+                  {amount !== "" && Number(amount) < MIN_DEPOSIT_AMOUNT && (
+                    <p className="text-xs text-rose-400 font-semibold mt-1.5">
+                      Minimum deposit amount is ₹{MIN_DEPOSIT_AMOUNT}.
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap gap-2.5 sm:gap-3 mb-6 sm:mb-8">
@@ -636,7 +721,7 @@ function WalletContent() {
                   whileHover={{ scale: 1.01 }}
                   whileTap={{ scale: 0.98 }}
                   onClick={handleAddCoins}
-                  disabled={loading || !amount}
+                  disabled={loading || !amount || Number(amount) < MIN_DEPOSIT_AMOUNT}
                   className="w-full bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-bold py-4 rounded-xl hover:from-purple-500 hover:to-indigo-500 transition-all disabled:opacity-50 flex items-center justify-center gap-2 text-lg shadow-lg shadow-purple-600/20"
                 >
                   {loading
@@ -649,7 +734,7 @@ function WalletContent() {
               </motion.div>
             )}
 
-            {/* Case A: ₹1 to ₹2,000 Inclusive — QR Code Only (NEVER displays Admin UPI ID) */}
+            {/* Case A: ₹100 to ₹2,000 Inclusive — QR Code Only (NEVER displays Admin UPI ID) */}
             {activeTab === "DEPOSIT" && paymentState === "QR" && paymentDetails && paymentDetails.depositMethod !== "UPI_ID_MANUAL" && (
               <motion.div
                 key="qr"
@@ -731,7 +816,7 @@ function WalletContent() {
                 </button>
 
                 <div className="text-gray-500 text-xs mt-4 flex justify-between items-center">
-                  <span>Auto-cancels if unpaid after 15 mins on this screen</span>
+                  <span>Auto-cancels if not verified or rejected by admin within 15 mins</span>
                   <button onClick={handleCancelRequest} disabled={loading} className="text-red-400/80 hover:text-red-300 underline disabled:opacity-50">Cancel Request</button>
                 </div>
               </motion.div>
@@ -909,9 +994,17 @@ function WalletContent() {
               >
                 <CheckCircle size={64} className="text-green-500 mx-auto mb-4" />
                 <h3 className="text-xl sm:text-2xl font-bold mb-2 text-white">Deposit Request Submitted —</h3>
-                <h3 className="text-lg sm:text-xl font-bold mb-6 text-yellow-400">Pending Admin Verification</h3>
+                <h3 className="text-lg sm:text-xl font-bold mb-4 text-yellow-400">Pending Admin Verification</h3>
+                {paymentDetails?.expiresAt && (
+                  <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-yellow-500/10 border border-yellow-500/40 text-xs font-mono text-yellow-300 mb-4">
+                    <Clock size={14} />
+                    <span>
+                      Auto-cancels in {Math.floor(timeLeft / 60)}:{(timeLeft % 60).toString().padStart(2, '0')} if not verified/rejected
+                    </span>
+                  </div>
+                )}
                 <p className="text-gray-400 mb-8 max-w-md mx-auto text-sm">
-                  Your deposit request for <strong className="text-white">₹{Number(paymentDetails?.requestedCoins || paymentDetails?.paymentAmount || amount || 0).toLocaleString("en-IN")}</strong> is awaiting admin verification. Coins will only be credited after the admin verifies your transaction.
+                  Your deposit request for <strong className="text-white">₹{Number(paymentDetails?.requestedCoins || paymentDetails?.paymentAmount || amount || 0).toLocaleString("en-IN")}</strong> is awaiting admin verification. Coins will only be credited after the admin verifies your transaction within 15 minutes.
                 </p>
                 <button
                   onClick={() => {
@@ -920,6 +1013,9 @@ function WalletContent() {
                     setUtr("");
                     setScreenshotUrl("");
                     setPaymentDetails(null);
+                    try {
+                      window.sessionStorage.removeItem(ACTIVE_DEPOSIT_STORAGE_KEY);
+                    } catch { }
                   }}
                   className="px-6 py-2.5 bg-gray-800 hover:bg-gray-700 rounded-lg text-white font-medium transition"
                 >

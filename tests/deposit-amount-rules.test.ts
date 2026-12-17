@@ -4,8 +4,11 @@ import {
   buildCreateDepositClientPayload,
   computeFractionalSlotAmount,
   DEPOSIT_DRAFTS_COLLECTION,
+  DEPOSIT_EXPIRY_MS,
+  isDepositRequestExpired,
   isValidScreenshotUrl,
   isValidUtr,
+  MIN_DEPOSIT_AMOUNT,
   normalizeUtr,
   QR_DEPOSIT_MAX_AMOUNT,
   resolveDepositMethod,
@@ -17,6 +20,8 @@ import {
   cancelDepositOrder,
   createDepositOrder,
   DepositWorkflowError,
+  expireDepositOrderIfNeeded,
+  expireStaleDepositOrders,
   submitDepositProof,
 } from '@/lib/payments/depositWorkflow';
 
@@ -32,24 +37,61 @@ class InMemoryDepositFirestore {
     return col;
   }
 
+  private matchesFilter(data: Record<string, any>, field: string, op: string, value: any) {
+    const fieldVal = data[field];
+    if (op === '==') return fieldVal === value;
+    if (op === 'in' && Array.isArray(value)) return value.includes(fieldVal);
+    return false;
+  }
+
+  private buildQuery(name: string, filters: Array<{ field: string; op: string; value: any }>) {
+    return {
+      where: (field: string, op: string, value: any) =>
+        this.buildQuery(name, [...filters, { field, op, value }]),
+      get: async () => {
+        const col = this.ensureCol(name);
+        const docs = Array.from(col.entries())
+          .filter(([, data]) =>
+            filters.every((f) => this.matchesFilter(data, f.field, f.op, f.value))
+          )
+          .map(([id, data]) => ({
+            id,
+            exists: true,
+            data: () => ({ ...data }),
+          }));
+        return {
+          docs,
+          forEach: (cb: (doc: any) => void) => docs.forEach(cb),
+        };
+      },
+    };
+  }
+
   collection(name: string) {
     const col = this.ensureCol(name);
+    let autoIdCounter = col.size + 1;
+    const baseQuery = this.buildQuery(name, []);
     return {
-      doc: (id: string) => ({
-        collectionName: name,
-        id,
-        get: async () => {
-          const data = col.get(id);
-          return {
-            exists: data !== undefined,
-            id,
-            data: () => (data ? { ...data } : undefined),
-          };
-        },
-        set: async (data: Record<string, any>) => {
-          col.set(id, { ...data });
-        },
-      }),
+      where: baseQuery.where,
+      get: baseQuery.get,
+      doc: (id?: string) => {
+        const resolvedId = id || `AUTO_${name}_${autoIdCounter++}_${Math.random().toString(36).slice(2, 6)}`;
+        return {
+          collectionName: name,
+          id: resolvedId,
+          get: async () => {
+            const data = col.get(resolvedId);
+            return {
+              exists: data !== undefined,
+              id: resolvedId,
+              data: () => (data ? { ...data } : undefined),
+            };
+          },
+          set: async (data: Record<string, any>) => {
+            col.set(resolvedId, { ...data });
+          },
+        };
+      },
     };
   }
 
@@ -102,18 +144,38 @@ async function seedDepositDb() {
   return db;
 }
 
-test('resolveDepositMethod enforces ₹1-₹2000 QR_ONLY and above-₹2000 UPI_ID_MANUAL', () => {
+test('resolveDepositMethod enforces ₹100-₹2000 QR_ONLY and above-₹2000 UPI_ID_MANUAL', () => {
+  assert.equal(MIN_DEPOSIT_AMOUNT, 100);
   assert.equal(QR_DEPOSIT_MAX_AMOUNT, 2000);
   assert.equal(resolveInitialDepositStatus('QR_ONLY'), 'AWAITING_ADMIN');
   assert.equal(resolveInitialDepositStatus('UPI_ID_MANUAL'), 'PENDING');
 
-  for (const small of [1, 100, 500, 1000, 1500, 1999, 2000]) {
+  for (const small of [100, 500, 1000, 1500, 1999, 2000]) {
     assert.equal(resolveDepositMethod(small), 'QR_ONLY', `Expected QR_ONLY for ₹${small}`);
   }
 
   for (const large of [2001, 2500, 3500, 5000, 10000]) {
     assert.equal(resolveDepositMethod(large), 'UPI_ID_MANUAL', `Expected UPI_ID_MANUAL for ₹${large}`);
   }
+});
+
+test('createDepositOrder rejects deposits below minimum ₹100', async () => {
+  const db = await seedDepositDb();
+  for (const invalidAmount of [0, 1, 50, 99]) {
+    await assert.rejects(
+      () =>
+        createDepositOrder(db as any, {
+          userId: 'user1',
+          amount: invalidAmount,
+          now: 1_760_600_000_000,
+        }),
+      (err: any) =>
+        err instanceof DepositWorkflowError &&
+        err.statusCode === 400 &&
+        err.message.includes('Minimum deposit amount is ₹100')
+    );
+  }
+  assert.equal(db.getAllDocs('paymentRequests').length, 0);
 });
 
 test('buildCreateDepositClientPayload never exposes admin upiId on QR_ONLY and never emits QR on UPI_ID_MANUAL', () => {
@@ -277,4 +339,101 @@ test('> ₹2,000 UPI_ID_MANUAL stays invisible to admin until Submit Deposit Req
   assert.equal(cancelled.success, true);
   assert.equal(db.getAllDocs(DEPOSIT_DRAFTS_COLLECTION).length, 0);
   assert.equal(db.getAllDocs('paymentRequests').length, 1);
+});
+
+test('auto-cancels unverified/unrejected QR_ONLY & UPI_ID_MANUAL deposits after 15 mins without touching VERIFIED/REJECTED', async () => {
+  const db = await seedDepositDb();
+  const baseNow = 1_760_700_000_000;
+
+  // 1. Create QR_ONLY deposit (₹500) -> enters AWAITING_ADMIN at baseNow
+  await createDepositOrder(db as any, {
+    userId: 'user1',
+    amount: 500,
+    orderId: 'ORD_EXP_QR',
+    now: baseNow,
+    generateQrDataUrl: async () => 'data:image/png;base64,QR500',
+  });
+
+  // 2. Create >₹2,000 draft (₹3,000) and submit proof 2 mins later -> AWAITING_ADMIN expires at baseNow + 2m + 15m
+  await createDepositOrder(db as any, {
+    userId: 'user1',
+    amount: 3000,
+    orderId: 'ORD_EXP_UPI',
+    now: baseNow,
+  });
+  await submitDepositProof(db as any, {
+    userId: 'user1',
+    orderId: 'ORD_EXP_UPI',
+    utr: '998877665544',
+    screenshotUrl: 'https://res.cloudinary.com/demo/image/upload/v1/proof3000.png',
+    now: baseNow + 2 * 60 * 1000,
+  });
+
+  // 3. Create unsubmitted stale draft (> ₹2,000) and already VERIFIED request
+  await createDepositOrder(db as any, {
+    userId: 'user1',
+    amount: 2500,
+    orderId: 'ORD_STALE_DRAFT',
+    now: baseNow,
+  });
+  await db.collection('paymentRequests').doc('ORD_ALREADY_VERIFIED').set({
+    orderId: 'ORD_ALREADY_VERIFIED',
+    userId: 'user1',
+    requestedCoins: 1000,
+    paymentAmount: 999.99,
+    depositMethod: 'QR_ONLY',
+    status: 'VERIFIED',
+    expiresAt: baseNow + DEPOSIT_EXPIRY_MS,
+  });
+
+  // Before 15 mins (at +14m 59s): nothing expires
+  const earlySweep = await expireStaleDepositOrders(db as any, {
+    now: baseNow + DEPOSIT_EXPIRY_MS - 1000,
+  });
+  assert.deepEqual(earlySweep.cancelledOrderIds, []);
+  assert.deepEqual(earlySweep.deletedDraftIds, []);
+
+  // At +15m 00s: QR_ONLY & stale draft expire; UPI_ID_MANUAL still has 2m remaining!
+  const fifteenMinSweep = await expireStaleDepositOrders(db as any, {
+    now: baseNow + DEPOSIT_EXPIRY_MS,
+  });
+  assert.deepEqual(fifteenMinSweep.cancelledOrderIds, ['ORD_EXP_QR']);
+  assert.deepEqual(fifteenMinSweep.deletedDraftIds, ['ORD_STALE_DRAFT']);
+
+  const qrDoc = (await db.collection('paymentRequests').doc('ORD_EXP_QR').get()).data()!;
+  assert.equal(qrDoc.status, 'CANCELLED');
+  assert.equal(qrDoc.autoCancelled, true);
+  assert.equal(qrDoc.qrStatus, 'EXPIRED');
+  assert.equal(db.getAllDocs('activePaymentAmounts').length, 0);
+
+  const upiStillActive = (await db.collection('paymentRequests').doc('ORD_EXP_UPI').get()).data()!;
+  assert.equal(upiStillActive.status, 'AWAITING_ADMIN');
+  assert.equal(isDepositRequestExpired(upiStillActive, baseNow + DEPOSIT_EXPIRY_MS), false);
+
+  // At +17m 00s: UPI_ID_MANUAL also auto-cancels! VERIFIED stays VERIFIED.
+  const seventeenMinSweep = await expireStaleDepositOrders(db as any, {
+    now: baseNow + 2 * 60 * 1000 + DEPOSIT_EXPIRY_MS,
+  });
+  assert.deepEqual(seventeenMinSweep.cancelledOrderIds, ['ORD_EXP_UPI']);
+
+  const upiDoc = (await db.collection('paymentRequests').doc('ORD_EXP_UPI').get()).data()!;
+  assert.equal(upiDoc.status, 'CANCELLED');
+  assert.equal(upiDoc.autoCancelled, true);
+
+  const utrDoc = (await db.collection('usedPaymentUtrs').doc('998877665544').get()).data()!;
+  assert.equal(utrDoc.status, 'CANCELLED');
+
+  const verifiedDoc = (await db.collection('paymentRequests').doc('ORD_ALREADY_VERIFIED').get()).data()!;
+  assert.equal(verifiedDoc.status, 'VERIFIED');
+
+  // Notifications created once per auto-cancelled request (idempotent re-run adds none)
+  assert.equal(db.getAllDocs('notifications').length, 2);
+  const idempotentRes = await expireDepositOrderIfNeeded(
+    db as any,
+    'ORD_EXP_QR',
+    baseNow + 20 * 60 * 1000
+  );
+  assert.equal(idempotentRes.expired, true);
+  assert.equal(idempotentRes.cancelledNow, false);
+  assert.equal(db.getAllDocs('notifications').length, 2);
 });

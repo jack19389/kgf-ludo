@@ -2,10 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/admin';
 import { verifyRequestUser, UnauthorizedError } from '@/lib/auth/server';
 import { sanitizeUserTransactionDescription } from '@/lib/payments/sanitizeTransactionDisplay';
+import { isDepositRequestExpired } from '@/lib/payments/depositRules';
+import { expireStaleDepositOrders } from '@/lib/payments/depositWorkflow';
 
 export async function GET(req: NextRequest) {
   try {
     const userId = await verifyRequestUser(req);
+
+    // Ensure any deposit request older than 15 minutes without admin verify/reject is persisted as CANCELLED
+    await expireStaleDepositOrders(adminDb, { userId }).catch((err) => {
+      console.warn('Lazy payment expiry sweep failed:', err);
+    });
 
     // Fetch coinTransactions, paymentRequests, and withdrawRequests in parallel
     const [coinTxSnap, paymentsSnap, withdrawSnap] = await Promise.all([
@@ -113,17 +120,18 @@ export async function GET(req: NextRequest) {
         createdAt = rawCreatedAt;
       }
 
-      const isExpired = data.expiresAt && Date.now() > data.expiresAt;
+      const nowMs = Date.now();
+      const isExpired = isDepositRequestExpired(data, nowMs);
 
       let status = 'PENDING';
       if (data.status === 'VERIFIED' || data.status === 'PAID') {
         status = 'COMPLETED';
       } else if (data.status === 'REJECTED') {
         status = 'REJECTED';
+      } else if (data.status === 'CANCELLED' || data.status === 'EXPIRED' || isExpired) {
+        status = 'CANCELLED';
       } else if (data.status === 'AWAITING_ADMIN') {
         status = 'AWAITING_ADMIN';
-      } else if (data.status === 'CANCELLED' || data.status === 'EXPIRED' || (data.status === 'PENDING' && isExpired)) {
-        status = 'CANCELLED';
       }
 
       const isManualUpi = data.depositMethod === 'UPI_ID_MANUAL';
@@ -142,7 +150,9 @@ export async function GET(req: NextRequest) {
             : status === 'REJECTED'
               ? `${methodLabel} Rejected${data.rejectionReason ? `: ${data.rejectionReason}` : ''}`
               : status === 'CANCELLED'
-                ? `${methodLabel} Cancelled`
+                ? data.autoCancelled || isExpired
+                  ? `${methodLabel} Cancelled (15-min admin verification timeout)`
+                  : `${methodLabel} Cancelled`
                 : `${methodLabel} Request`,
         createdAt: data.cancelledAt || data.undoneAt || data.verifiedAt || data.submittedAt || createdAt
       });

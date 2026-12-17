@@ -48,13 +48,19 @@ export default function AdminDashboard() {
           getDocs(collection(db, "paymentRequests"))
         ]);
 
-        // Calculate verified deposits sum
+        // Calculate verified deposits sum and non-expired awaiting payments
         let totalDepositsSum = 0;
+        let activePendingPaymentsCount = 0;
         if (paymentsSnap.status === 'fulfilled') {
           paymentsSnap.value.forEach(doc => {
             const p = doc.data();
             if (p.status === 'VERIFIED' || p.status === 'COMPLETED' || p.status === 'PAID') {
               totalDepositsSum += Number(p.paymentAmount || p.requestedCoins || 0);
+            } else if (
+              p.status === 'AWAITING_ADMIN' &&
+              (!p.expiresAt || Number(p.expiresAt) > now)
+            ) {
+              activePendingPaymentsCount++;
             }
           });
         }
@@ -108,7 +114,10 @@ export default function AdminDashboard() {
           platformFees: `₹${platformFeesSum.toLocaleString()}`,
           activeMatches: matchesSnap.status === 'fulfilled' ? activeMatchesCount.toString() : (activeMatchesRes.status === 'fulfilled' ? activeMatchesRes.value.data().count.toString() : "0"),
           pendingResults: pendingResultsCount.toString(),
-          pendingPayments: pendingPaymentsRes.status === 'fulfilled' ? pendingPaymentsRes.value.data().count.toString() : "0",
+          pendingPayments:
+            paymentsSnap.status === 'fulfilled'
+              ? activePendingPaymentsCount.toString()
+              : (pendingPaymentsRes.status === 'fulfilled' ? pendingPaymentsRes.value.data().count.toString() : "0"),
           openDisputes: matchesSnap.status === 'fulfilled' ? actionDisputesCount.toString() : (openDisputesRes.status === 'fulfilled' ? openDisputesRes.value.data().count.toString() : "0")
         });
 

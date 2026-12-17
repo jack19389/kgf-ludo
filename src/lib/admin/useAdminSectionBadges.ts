@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
-import { db } from "@/lib/firebase/config";
+import { auth, db } from "@/lib/firebase/config";
 import { DISPUTE_QUEUE_STATUSES, REPORT_STATUSES } from "@/lib/matches/constants";
 import {
   AdminBadgeCounts,
@@ -27,6 +27,7 @@ export function useAdminSectionBadges({
   adminUid,
 }: UseAdminSectionBadgesOptions) {
   const [counts, setCounts] = useState<AdminBadgeCounts>(EMPTY_ADMIN_BADGE_COUNTS);
+  const triggeredExpireIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!enabled || !adminUid || !db) {
@@ -41,14 +42,69 @@ export function useAdminSectionBadges({
     };
 
     const unsubscribes: Array<() => void> = [];
+    let nextExpireTimer: ReturnType<typeof setTimeout> | null = null;
+    let latestPaymentDocs: Array<{ id?: string; status?: string | null; expiresAt?: number | null }> = [];
+
+    const triggerAdminPaymentExpire = async (expiredIds: string[]) => {
+      const freshIds = expiredIds.filter((id) => !triggeredExpireIdsRef.current.has(id));
+      if (freshIds.length === 0) return;
+      freshIds.forEach((id) => triggeredExpireIdsRef.current.add(id));
+      try {
+        const token = await auth?.currentUser?.getIdToken();
+        if (!token) return;
+        await fetch("/api/payments/expire", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ scope: "all" }),
+        });
+      } catch (err) {
+        console.warn("[AdminBadges] payment auto-expire sweep failed:", err);
+      }
+    };
+
+    const evaluatePaymentDocs = (docs: Array<{ id?: string; status?: string | null; expiresAt?: number | null }>) => {
+      if (nextExpireTimer) {
+        clearTimeout(nextExpireTimer);
+        nextExpireTimer = null;
+      }
+      const now = Date.now();
+      updateHrefCount("/admin/payments", countAwaitingAdminPayments(docs, now));
+
+      const expiredIds: string[] = [];
+      let soonestExpiresAt: number | null = null;
+      for (const d of docs) {
+        if (d.status !== "AWAITING_ADMIN" || typeof d.expiresAt !== "number" || !Number.isFinite(d.expiresAt)) {
+          continue;
+        }
+        if (now >= d.expiresAt) {
+          if (d.id) expiredIds.push(d.id);
+        } else if (soonestExpiresAt === null || d.expiresAt < soonestExpiresAt) {
+          soonestExpiresAt = d.expiresAt;
+        }
+      }
+
+      if (expiredIds.length > 0) {
+        void triggerAdminPaymentExpire(expiredIds);
+      }
+
+      if (soonestExpiresAt !== null) {
+        const waitMs = Math.max(250, soonestExpiresAt - now + 250);
+        nextExpireTimer = setTimeout(() => {
+          evaluatePaymentDocs(latestPaymentDocs);
+        }, waitMs);
+      }
+    };
 
     // 1. Payments & Refunds (awaiting admin verification)
     unsubscribes.push(
       onSnapshot(
         query(collection(db, "paymentRequests"), where("status", "==", "AWAITING_ADMIN")),
         (snap) => {
-          const docs = snap.docs.map((d) => d.data());
-          updateHrefCount("/admin/payments", countAwaitingAdminPayments(docs));
+          latestPaymentDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          evaluatePaymentDocs(latestPaymentDocs);
         },
         (err) => console.warn("[AdminBadges] paymentRequests error:", err)
       )
@@ -121,6 +177,7 @@ export function useAdminSectionBadges({
     );
 
     return () => {
+      if (nextExpireTimer) clearTimeout(nextExpireTimer);
       for (const unsub of unsubscribes) {
         try {
           unsub();

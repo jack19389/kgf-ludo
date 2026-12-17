@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/admin';
 import { verifyAdminSession, UnauthorizedError } from '@/lib/auth/server';
 import { applyWalletCredit } from '@/lib/wallet/balance';
-import { QR_DEPOSIT_MAX_AMOUNT } from '@/lib/payments/depositRules';
+import {
+  DEPOSIT_EXPIRY_MS,
+  isDepositRequestExpired,
+  QR_DEPOSIT_MAX_AMOUNT,
+} from '@/lib/payments/depositRules';
+import { expireDepositOrderIfNeeded } from '@/lib/payments/depositWorkflow';
 
 export async function POST(req: NextRequest) {
   try {
@@ -12,6 +17,21 @@ export async function POST(req: NextRequest) {
 
     if (!orderId || !['VERIFY', 'REJECT', 'UNDO'].includes(action)) {
       return NextResponse.json({ error: 'Invalid payload' }, { status: 400 });
+    }
+
+    // Automatically cancel any pending/awaiting payment whose 15-minute admin window has expired
+    // BEFORE allowing VERIFY or REJECT so the expired state is durably persisted.
+    if (action === 'VERIFY' || action === 'REJECT') {
+      const expiryCheck = await expireDepositOrderIfNeeded(adminDb, orderId);
+      if (expiryCheck.expired) {
+        return NextResponse.json(
+          {
+            error: 'Payment request expired after 15 minutes and was automatically cancelled.',
+            expired: true,
+          },
+          { status: 400 }
+        );
+      }
     }
 
     const cleanReason = typeof rejectionReason === 'string' ? rejectionReason.trim() : '';
@@ -49,6 +69,9 @@ export async function POST(req: NextRequest) {
 
       if (action === 'VERIFY') {
         if (data.status === 'VERIFIED' || data.status === 'PAID') throw new Error('Already verified');
+        if (isDepositRequestExpired(data, now)) {
+          throw new Error('Payment request expired after 15 minutes and was automatically cancelled.');
+        }
         if (data.status !== 'AWAITING_ADMIN' && data.status !== 'PENDING') throw new Error('Cannot verify non-pending request');
 
         if (isManualLargeDeposit) {
@@ -156,6 +179,9 @@ export async function POST(req: NextRequest) {
 
       } else if (action === 'REJECT') {
         if (data.status === 'REJECTED') throw new Error('Already rejected');
+        if (isDepositRequestExpired(data, now)) {
+          throw new Error('Payment request expired after 15 minutes and was automatically cancelled.');
+        }
         if (data.status !== 'AWAITING_ADMIN' && data.status !== 'PENDING') throw new Error('Cannot reject non-pending request');
 
         if (isManualLargeDeposit && !cleanReason) {
@@ -266,6 +292,7 @@ export async function POST(req: NextRequest) {
 
         transaction.update(paymentRef, {
           status: returnStatus,
+          expiresAt: now + DEPOSIT_EXPIRY_MS,
           undoAvailable: false,
           adminAction: 'UNDO',
           adminId: adminId,

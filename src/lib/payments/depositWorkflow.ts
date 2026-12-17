@@ -3,6 +3,9 @@ import {
   buildCreateDepositClientPayload,
   computeFractionalSlotAmount,
   DEPOSIT_DRAFTS_COLLECTION,
+  DEPOSIT_EXPIRY_MINUTES,
+  DEPOSIT_EXPIRY_MS,
+  isDepositRequestExpired,
   isValidScreenshotUrl,
   isValidUtr,
   MAX_DEPOSIT_AMOUNT,
@@ -13,7 +16,8 @@ import {
   shouldCreateAdminPaymentOnInitiate,
 } from './depositRules';
 
-const EXPIRY_MS = 15 * 60 * 1000; // 15 mins
+const EXPIRY_MS = DEPOSIT_EXPIRY_MS; // 15 mins
+export const AUTO_CANCEL_REASON = `Automatically cancelled after ${DEPOSIT_EXPIRY_MINUTES} minutes without admin verification or rejection.`;
 
 export class DepositWorkflowError extends Error {
   statusCode: number;
@@ -36,9 +40,21 @@ export interface CreateDepositParams {
 export async function createDepositOrder(db: any, params: CreateDepositParams) {
   const { userId, amount } = params;
 
-  if (!Number.isInteger(amount) || amount < MIN_DEPOSIT_AMOUNT || amount > MAX_DEPOSIT_AMOUNT) {
+  if (!Number.isInteger(amount)) {
     throw new DepositWorkflowError(
-      `Amount must be a whole number between ${MIN_DEPOSIT_AMOUNT} and ${MAX_DEPOSIT_AMOUNT}`,
+      `Amount must be a whole number between ₹${MIN_DEPOSIT_AMOUNT} and ₹${MAX_DEPOSIT_AMOUNT}`,
+      400
+    );
+  }
+  if (amount < MIN_DEPOSIT_AMOUNT) {
+    throw new DepositWorkflowError(
+      `Minimum deposit amount is ₹${MIN_DEPOSIT_AMOUNT}`,
+      400
+    );
+  }
+  if (amount > MAX_DEPOSIT_AMOUNT) {
+    throw new DepositWorkflowError(
+      `Amount must be a whole number between ₹${MIN_DEPOSIT_AMOUNT} and ₹${MAX_DEPOSIT_AMOUNT}`,
       400
     );
   }
@@ -99,7 +115,7 @@ export async function createDepositOrder(db: any, params: CreateDepositParams) {
     let qrImageUrl: string | null = null;
 
     if (depositMethod === 'QR_ONLY') {
-      // Case A (₹1 - ₹2,000 inclusive): QR Code only, unique fractional slot
+      // Case A (₹100 - ₹2,000 inclusive): QR Code only, unique fractional slot
       const activeAmountsRef = db.collection('activePaymentAmounts');
       let foundSlot = false;
 
@@ -296,6 +312,7 @@ export async function submitDepositProof(db: any, params: SubmitDepositProofPara
         createdAt: now,
       });
 
+      const adminVerificationExpiresAt = now + EXPIRY_MS;
       transaction.set(paymentRef, {
         orderId,
         userId,
@@ -323,7 +340,7 @@ export async function submitDepositProof(db: any, params: SubmitDepositProofPara
         createdAt: draftData.createdAt || now,
         submittedAt: now,
         userSubmittedAt: now,
-        expiresAt: draftData.expiresAt || now + EXPIRY_MS,
+        expiresAt: adminVerificationExpiresAt,
         paidAt: null,
         verifiedAt: null,
         verifiedBy: null,
@@ -385,13 +402,99 @@ export async function submitDepositProof(db: any, params: SubmitDepositProofPara
       utrNormalized: normalizedUtr || null,
       screenshotUrl: typeof screenshotUrl === 'string' && screenshotUrl.trim() ? screenshotUrl.trim() : null,
       submittedAt: now,
+      expiresAt: now + EXPIRY_MS,
       status: 'AWAITING_ADMIN',
       paymentStatus: 'USER_CLAIMED_PAID',
       userSubmittedAt: now,
     });
   });
 
-  return { success: true };
+  return { success: true, submittedAt: now, expiresAt: now + EXPIRY_MS };
+}
+
+async function applyPaymentCancellationInTx(
+  db: any,
+  transaction: any,
+  params: {
+    orderId: string;
+    paymentRef: any;
+    paymentData: Record<string, any>;
+    now: number;
+    isTimedOut: boolean;
+  }
+) {
+  const { orderId, paymentRef, paymentData, now, isTimedOut } = params;
+
+  const isManualLargeDeposit =
+    paymentData.depositMethod === 'UPI_ID_MANUAL' ||
+    Number(paymentData.requestedCoins || paymentData.paymentAmount || 0) > QR_DEPOSIT_MAX_AMOUNT;
+  const isQrSlot = !isManualLargeDeposit && typeof paymentData.paymentAmount === 'number';
+  const slotRef = isQrSlot
+    ? db.collection('activePaymentAmounts').doc(paymentData.paymentAmount.toFixed(2))
+    : null;
+
+  const utrKey =
+    typeof paymentData.utrNormalized === 'string' && paymentData.utrNormalized
+      ? paymentData.utrNormalized
+      : typeof paymentData.utr === 'string' && paymentData.utr.trim()
+        ? paymentData.utr.trim().replace(/\s+/g, '').toUpperCase()
+        : '';
+  const utrRef = utrKey ? db.collection('usedPaymentUtrs').doc(utrKey) : null;
+
+  const [slotDoc, utrDoc] = await Promise.all([
+    slotRef ? transaction.get(slotRef) : Promise.resolve(null),
+    utrRef ? transaction.get(utrRef) : Promise.resolve(null),
+  ]);
+
+  transaction.update(paymentRef, {
+    status: 'CANCELLED',
+    previousStatus: paymentData.status,
+    cancelledAt: now,
+    ...(isTimedOut
+      ? {
+          expiredAt: now,
+          autoCancelled: true,
+          paymentStatus: 'EXPIRED_AUTO_CANCELLED',
+          cancellationReason: AUTO_CANCEL_REASON,
+        }
+      : {}),
+    qrStatus: !isQrSlot ? (paymentData.qrStatus || 'NOT_APPLICABLE') : (isTimedOut ? 'EXPIRED' : 'CANCELLED'),
+    undoAvailable: false,
+  });
+
+  if (slotRef && slotDoc?.exists && slotDoc.data()?.orderId === orderId) {
+    transaction.delete(slotRef);
+  }
+
+  if (utrRef && utrDoc?.exists && utrDoc.data()?.orderId === orderId) {
+    transaction.update(utrRef, {
+      status: 'CANCELLED',
+      cancelledAt: now,
+      ...(isTimedOut ? { cancellationReason: AUTO_CANCEL_REASON } : {}),
+    });
+  }
+
+  if (isTimedOut) {
+    const notifRef = db.collection('notifications').doc();
+    const displayAmt = Number(paymentData.requestedCoins || paymentData.paymentAmount || 0);
+    transaction.set(notifRef, {
+      id: notifRef.id,
+      userId: paymentData.userId,
+      recipientRole: 'USER',
+      type: 'ADMIN_ACTION',
+      title: 'Deposit Request Auto-Cancelled',
+      message: `Your deposit request of ₹${displayAmt} was automatically cancelled because it was not verified or rejected by admin within ${DEPOSIT_EXPIRY_MINUTES} minutes.`,
+      matchId: null,
+      metadata: {
+        orderId,
+        amount: displayAmt,
+        depositMethod: paymentData.depositMethod || 'QR_ONLY',
+        autoCancelled: true,
+      },
+      read: false,
+      createdAt: now,
+    });
+  }
 }
 
 export async function cancelDepositOrder(
@@ -434,32 +537,131 @@ export async function cancelDepositOrder(
       return { success: true, message: 'Request is already cancelled' };
     }
 
+    const isTimedOut = isDepositRequestExpired(paymentData, now);
     const canCancelAwaitingQr =
       paymentData.depositMethod === 'QR_ONLY' && paymentData.status === 'AWAITING_ADMIN';
+    const canAutoCancelExpired =
+      isTimedOut &&
+      (paymentData.status === 'AWAITING_ADMIN' || paymentData.status === 'PENDING');
 
-    if (paymentData.status !== 'PENDING' && !canCancelAwaitingQr) {
+    if (paymentData.status !== 'PENDING' && !canCancelAwaitingQr && !canAutoCancelExpired) {
       throw new DepositWorkflowError(
         `Cannot cancel a request that is currently ${paymentData.status}`,
         400
       );
     }
 
-    const isQrSlot =
-      paymentData.depositMethod !== 'UPI_ID_MANUAL' && typeof paymentData.paymentAmount === 'number';
-    const slotRef = isQrSlot
-      ? db.collection('activePaymentAmounts').doc(paymentData.paymentAmount.toFixed(2))
-      : null;
-    const slotDoc = slotRef ? await transaction.get(slotRef) : null;
-
-    transaction.update(paymentRef, {
-      status: 'CANCELLED',
-      cancelledAt: now,
+    await applyPaymentCancellationInTx(db, transaction, {
+      orderId,
+      paymentRef,
+      paymentData,
+      now,
+      isTimedOut,
     });
 
-    if (slotRef && slotDoc?.exists && slotDoc.data()?.orderId === orderId) {
-      transaction.delete(slotRef);
+    return {
+      success: true,
+      autoCancelled: isTimedOut,
+      message: isTimedOut
+        ? AUTO_CANCEL_REASON
+        : 'Request cancelled successfully',
+    };
+  });
+}
+
+/**
+ * Atomically cancels a single paymentRequests document if its 15-minute admin window has expired.
+ * Safe to invoke multiple times (idempotent). Returns { expired: boolean, cancelledNow: boolean }.
+ */
+export async function expireDepositOrderIfNeeded(
+  db: any,
+  orderId: string,
+  now: number = Date.now()
+): Promise<{ expired: boolean; cancelledNow: boolean }> {
+  if (!orderId) return { expired: false, cancelledNow: false };
+
+  return await db.runTransaction(async (transaction: any) => {
+    const paymentRef = db.collection('paymentRequests').doc(orderId);
+    const paymentDoc = await transaction.get(paymentRef);
+
+    if (!paymentDoc.exists) {
+      return { expired: false, cancelledNow: false };
     }
 
-    return { success: true, message: 'Request cancelled successfully' };
+    const paymentData = paymentDoc.data()!;
+    if (paymentData.status === 'CANCELLED' && paymentData.autoCancelled) {
+      return { expired: true, cancelledNow: false };
+    }
+
+    if (!isDepositRequestExpired(paymentData, now)) {
+      return { expired: false, cancelledNow: false };
+    }
+
+    await applyPaymentCancellationInTx(db, transaction, {
+      orderId,
+      paymentRef,
+      paymentData,
+      now,
+      isTimedOut: true,
+    });
+
+    return { expired: true, cancelledNow: true };
   });
+}
+
+/**
+ * Finds and atomically auto-cancels all pending/awaiting deposit requests (and stale >₹2,000 drafts)
+ * whose 15-minute window has elapsed without admin verification or rejection.
+ * Uses a single-field `status` query so no composite Firestore index is required.
+ */
+export async function expireStaleDepositOrders(
+  db: any,
+  options: { userId?: string; now?: number } = {}
+): Promise<{ cancelledOrderIds: string[]; deletedDraftIds: string[] }> {
+  const now = options.now ?? Date.now();
+  const cancelledOrderIds: string[] = [];
+  const deletedDraftIds: string[] = [];
+
+  const paymentsQuery = options.userId
+    ? db.collection('paymentRequests').where('userId', '==', options.userId)
+    : db.collection('paymentRequests').where('status', 'in', ['AWAITING_ADMIN', 'PENDING']);
+
+  const paymentsSnap = await paymentsQuery.get();
+  const candidateOrderIds: string[] = [];
+  paymentsSnap.forEach((docSnap: any) => {
+    const data = docSnap.data();
+    if (isDepositRequestExpired(data, now)) {
+      candidateOrderIds.push(data.orderId || docSnap.id);
+    }
+  });
+
+  for (const orderId of candidateOrderIds) {
+    const res = await expireDepositOrderIfNeeded(db, orderId, now);
+    if (res.cancelledNow) {
+      cancelledOrderIds.push(orderId);
+    }
+  }
+
+  // Clean up unsubmitted > ₹2,000 drafts whose 15-min window expired
+  const draftsQuery = options.userId
+    ? db.collection(DEPOSIT_DRAFTS_COLLECTION).where('userId', '==', options.userId)
+    : db.collection(DEPOSIT_DRAFTS_COLLECTION);
+
+  const draftsSnap = await draftsQuery.get();
+  for (const docSnap of draftsSnap.docs || []) {
+    const draftData = docSnap.data();
+    if (draftData?.expiresAt && now >= Number(draftData.expiresAt)) {
+      const draftId = docSnap.id;
+      await db.runTransaction(async (tx: any) => {
+        const ref = db.collection(DEPOSIT_DRAFTS_COLLECTION).doc(draftId);
+        const latest = await tx.get(ref);
+        if (latest.exists && latest.data()?.expiresAt && now >= Number(latest.data()!.expiresAt)) {
+          tx.delete(ref);
+          deletedDraftIds.push(draftId);
+        }
+      });
+    }
+  }
+
+  return { cancelledOrderIds, deletedDraftIds };
 }

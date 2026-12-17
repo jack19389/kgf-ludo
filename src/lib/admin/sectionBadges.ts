@@ -29,11 +29,16 @@ export function isAuthorizedAdminRole(role?: string | null): boolean {
 }
 
 export function countAwaitingAdminPayments(
-  docs: Array<{ status?: string | null }>
+  docs: Array<{ status?: string | null; expiresAt?: number | null }>,
+  now: number = Date.now()
 ): number {
   let count = 0;
   for (const d of docs) {
-    if (d.status === "AWAITING_ADMIN") count += 1;
+    if (d.status !== "AWAITING_ADMIN") continue;
+    if (typeof d.expiresAt === "number" && Number.isFinite(d.expiresAt) && now >= d.expiresAt) {
+      continue;
+    }
+    count += 1;
   }
   return count;
 }
