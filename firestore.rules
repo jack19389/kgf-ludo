@@ -64,6 +64,16 @@ service cloud.firestore {
     //   settlementId, verifiedWinner, settled, createdAt, etc.
     // Access: Participants (playerA/playerB), Admins, and Reviewers read; all client writes strictly forbidden.
     //
+    // Collection: liveMatches/{matchId}
+    // Purpose: Public projection for the User Dashboard "LIVE MATCHES" section,
+    //   mirroring active matches without exposing private participant or match secrets.
+    // Fields: matchId, playerAName, playerBName, entryAmount, gameMode ('CLASSIC' | 'ONE_KILL'),
+    //   status, startedAt, updatedAt.
+    // Security Note: Stores strictly sanitized public summary fields only; NEVER stores
+    //   room codes, phone numbers, emails, balances, or evidence URLs.
+    // Access: Authenticated users read (get, list); all client creates, updates, and deletes
+    //   strictly forbidden (only Firebase Admin SDK backend transactions create, update, or remove docs).
+    //
     // Collection: publicGames/{gameId}
     // Fields: gameId, listingId, creatorId, creatorName, gameMode, gameModeVerified,
     //   gameModeStatus, gameModeNeedsAdminReview, roomCodeWarningConfirmed, entryFee,
@@ -582,6 +592,14 @@ service cloud.firestore {
           resource.data.playerB == request.auth.uid
         )
       );
+      allow create, update, delete: if false;
+    }
+
+    // 2b. Live Matches Public Projection collection (Admin SDK writes only)
+    // Sanitized public summaries for the User Dashboard "LIVE MATCHES" section.
+    match /liveMatches/{matchId} {
+      allow get: if isAuthenticated();
+      allow list: if isAuthenticated();
       allow create, update, delete: if false;
     }
 

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/admin';
 import { verifyAdminSession, UnauthorizedError } from '@/lib/auth/server';
 import { getUserMatchmakingLockRef, releaseUserMatchmakingLockInTx } from '@/lib/matches/matchmaking';
+import { syncLiveMatchInTx } from '@/lib/matches/liveMatches';
 import { getVerifiedGameMode, MATCH_REPORTS_COLLECTION, REPORT_STATUSES } from '@/lib/matches/constants';
 import { applyWalletCredit } from '@/lib/wallet/balance';
 
@@ -161,6 +162,7 @@ export async function POST(req: NextRequest) {
         cancelledBy: callerId,
         cancelledReason: 'ADMIN_FORCE_CANCEL'
       });
+      syncLiveMatchInTx(transaction, adminDb, { matchId, matchData: null, now });
 
       if (publicGameRef && publicGameDoc && publicGameDoc.exists) {
         transaction.update(publicGameRef, {

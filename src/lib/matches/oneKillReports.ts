@@ -12,6 +12,7 @@ import {
   normalizeGameMode,
 } from './constants';
 import { writeNotificationInTransaction } from './notifications';
+import { syncLiveMatchInTx } from './liveMatches';
 import {
   ADMIN_SETTLEMENT_ROLES,
   executeAtomicSettlementInTransaction,
@@ -274,6 +275,7 @@ export async function submitWrongModeReport(
       ],
       updatedAt: now,
     });
+    syncLiveMatchInTx(transaction, db, { matchId: params.matchId, matchData: null, now });
 
     const auditRef = db.collection('auditLogs').doc();
     transaction.set(auditRef, {
@@ -753,6 +755,11 @@ export async function resolveOneKillDisputeReport(
         ],
         updatedAt: now,
       });
+      syncLiveMatchInTx(transaction, db, {
+        matchId,
+        matchData: { ...matchData, status: restoredStatus, frozen: false, updatedAt: now },
+        now,
+      });
 
       const auditRef = db.collection('auditLogs').doc();
       transaction.set(auditRef, {
@@ -825,6 +832,11 @@ export async function resolveOneKillDisputeReport(
         wrongModeDisputeOutcome: REPORT_STATUSES.INSUFFICIENT_EVIDENCE,
         disputeNotes: `Admin marked wrong-mode report Insufficient Evidence: ${reasonText}`,
         updatedAt: now,
+      });
+      syncLiveMatchInTx(transaction, db, {
+        matchId,
+        matchData: null,
+        now,
       });
 
       const auditRef = db.collection('auditLogs').doc();

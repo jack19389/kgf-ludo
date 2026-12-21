@@ -4,6 +4,7 @@ import { verifyRequestUser, UnauthorizedError } from '@/lib/auth/server';
 
 import { WAITING_MATCH_STATUSES, getVerifiedGameMode, isRecordAmbiguousGameMode, isValidGameMode } from '@/lib/matches/constants';
 import { getUserMatchmakingLockRef, releaseUserMatchmakingLockInTx } from '@/lib/matches/matchmaking';
+import { syncLiveMatchInTx } from '@/lib/matches/liveMatches';
 import { applyWalletCredit } from '@/lib/wallet/balance';
 
 export async function POST(req: NextRequest) {
@@ -131,6 +132,7 @@ export async function POST(req: NextRequest) {
         settledAt: cancelNow,
         cancelledBy: callerId
       });
+      syncLiveMatchInTx(transaction, adminDb, { matchId, matchData: null, now: cancelNow });
 
       releaseUserMatchmakingLockInTx(transaction, adminDb, {
         userId: matchData.playerA,

@@ -26,6 +26,7 @@ import {
   isUserBlockedByActiveMatch,
 } from '@/lib/matches/matchmaking';
 import { writeNotificationInTransaction } from '@/lib/matches/notifications';
+import { syncLiveMatchInTx } from '@/lib/matches/liveMatches';
 import { applyWalletCredit, canAffordMatchEntry } from '@/lib/wallet/balance';
 
 export async function POST(req: NextRequest) {
@@ -378,7 +379,7 @@ export async function POST(req: NextRequest) {
           prevStatusHistory,
         });
 
-        transaction.update(matchRef, {
+        const pairedUpdates = {
           gameMode,
           gameModeVerified: true,
           gameModeStatus: 'VERIFIED',
@@ -390,6 +391,12 @@ export async function POST(req: NextRequest) {
           ...pairedFields,
           matchedAt: now,
           matchReadyAt: now,
+        };
+        transaction.update(matchRef, pairedUpdates);
+        syncLiveMatchInTx(transaction, adminDb, {
+          matchId: foundWaitingMatch.id,
+          matchData: { ...foundWaitingMatch, ...pairedUpdates },
+          now,
         });
 
         if (creatorLockRef && creatorId) {

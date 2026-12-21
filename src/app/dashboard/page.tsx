@@ -24,6 +24,15 @@ const LudoClassicSection = dynamic(() => import("./components/LudoClassicSection
   ),
 });
 
+const LiveMatchesSection = dynamic(() => import("./components/LiveMatchesSection"), {
+  loading: () => (
+    <div className="glass-card border border-white/10 rounded-2xl p-4 sm:p-6 space-y-3 animate-pulse">
+      <div className="h-6 w-40 bg-white/10 rounded" />
+      <div className="h-24 w-full bg-white/5 rounded-xl" />
+    </div>
+  ),
+});
+
 export default function Dashboard() {
   const { user, profile, loading } = useAuth();
   const { platformSettings, referralSettings } = useSettings();
@@ -450,6 +459,17 @@ export default function Dashboard() {
           />
         )}
       </div>
+
+      {/* Real-Time Live Matches Feed (Max 10 newest active matches) */}
+      <LiveMatchesSection
+        isOneKillTheme={isOneKillMode}
+        onPlayNow={() => {
+          setIsLobbyOpen(true);
+          requestAnimationFrame(() => {
+            classicSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          });
+        }}
+      />
 
       {/* Refer a Friend Banner */}
       {referralSettings?.enabled !== false && (
