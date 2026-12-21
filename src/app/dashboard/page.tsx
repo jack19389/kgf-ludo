@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useAuth } from "@/providers/AuthProvider";
 import { useRouter } from "next/navigation";
@@ -20,15 +20,6 @@ const LudoClassicSection = dynamic(() => import("./components/LudoClassicSection
       <div className="h-10 w-48 bg-white/10 rounded-lg" />
       <div className="h-28 w-full bg-white/5 rounded-xl" />
       <div className="h-36 w-full bg-white/5 rounded-xl" />
-    </div>
-  ),
-});
-
-const BattlesArenaPanel = dynamic(() => import("./components/BattlesArenaPanel"), {
-  loading: () => (
-    <div className="glass-card border border-white/10 rounded-2xl p-4 sm:p-6 space-y-3 animate-pulse">
-      <div className="h-11 w-full bg-white/10 rounded-xl" />
-      <div className="h-28 w-full bg-white/5 rounded-2xl" />
     </div>
   ),
 });
@@ -459,9 +450,6 @@ export default function Dashboard() {
           />
         )}
       </div>
-
-      {/* Live Running Battles Feed (Max 10 real matches in active mode) */}
-      <BattlesArenaPanel gameMode={gameMode} />
 
       {/* Refer a Friend Banner */}
       {referralSettings?.enabled !== false && (

@@ -53,6 +53,14 @@ const ReportWrongModeModal = dynamic(() => import("@/components/ReportWrongModeM
   ssr: false,
 });
 
+const BattlesArenaPanel = dynamic(() => import("@/app/dashboard/components/BattlesArenaPanel"), {
+  loading: () => (
+    <div className="glass-card border border-white/10 rounded-2xl p-6 flex items-center justify-center">
+      <Loader2 className="animate-spin text-neon-pink" size={24} />
+    </div>
+  ),
+});
+
 async function copyTextSafe(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard && window.isSecureContext) {
@@ -314,7 +322,7 @@ export default function MatchesPage() {
   const { user } = useAuth();
   const { gameMode, setGameMode, isOneKillMode } = useGameMode();
   const { platformSettings } = useSettings();
-  const [activeTab, setActiveTab] = useState<"ACTIVE" | "HISTORY" | "MY_GAMES">("ACTIVE");
+  const [activeTab, setActiveTab] = useState<"ACTIVE" | "HISTORY" | "MY_GAMES" | "RUNNING">("ACTIVE");
   const [matches, setMatches] = useState<any[]>([]);
   const [myGames, setMyGames] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -805,6 +813,16 @@ export default function MatchesPage() {
         >
           <span>{modeLabelPrefix} – My Game History</span>
           <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-white/10">{modeMyGames.length}</span>
+        </button>
+        <button
+          onClick={() => setActiveTab("RUNNING")}
+          className={`font-semibold text-xs sm:text-sm pb-2 px-2.5 min-h-[44px] whitespace-nowrap snap-start transition-all flex items-center gap-2 ${activeTab === "RUNNING"
+            ? (isOneKillMode ? "text-[#B76CFF] border-b-2 border-[#B76CFF]" : "text-neon-pink border-b-2 border-neon-pink")
+            : "text-gray-400 hover:text-gray-200"
+            }`}
+        >
+          <Flame size={14} className={isOneKillMode ? "text-[#B76CFF]" : "text-neon-pink"} />
+          <span>Running Battles</span>
         </button>
       </div>
 
@@ -1434,6 +1452,8 @@ export default function MatchesPage() {
             })
           )}
         </div>
+      ) : activeTab === "RUNNING" ? (
+        <BattlesArenaPanel gameMode={gameMode} />
       ) : (
         <div className="space-y-4">
           <h3 className="text-sm font-bold uppercase tracking-wider text-gray-400">
