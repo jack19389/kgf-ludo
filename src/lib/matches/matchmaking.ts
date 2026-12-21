@@ -24,7 +24,6 @@ import {
   validateLudoRoomCode,
 } from './constants';
 import { writeNotificationInTransaction } from './notifications';
-import { syncLiveMatchInTx } from './liveMatches';
 import { calculateMatchFee, getFeeConfigFromPlatformSettings } from '@/lib/utils/fee';
 import { applyWalletCredit, canAffordMatchEntry } from '@/lib/wallet/balance';
 
@@ -981,7 +980,7 @@ export async function joinPublicGameListing(
 
       // Create the single permanent Match document
       const matchRef = db.collection('matches').doc(matchId);
-      const matchPayload = {
+      transaction.set(matchRef, {
         matchId,
         publicGameId: gameId,
         gameMode: listingGameMode,
@@ -1007,9 +1006,7 @@ export async function joinPublicGameListing(
         matchedAt: now,
         matchReadyAt: now,
         createdAt: now,
-      };
-      transaction.set(matchRef, matchPayload);
-      syncLiveMatchInTx(transaction, db, { matchId, matchData: matchPayload, now });
+      });
 
       // Delete consumed listing secret so roomCode resides strictly on matches/{matchId}
       if (secretDoc.exists) {
@@ -1812,7 +1809,6 @@ export async function expireRoomCodeTimeoutMatch(
       ],
       updatedAt: now,
     });
-    syncLiveMatchInTx(transaction, db, { matchId, matchData: null, now });
 
     if (publicGameRef && publicGameDoc && publicGameDoc.exists) {
       transaction.update(publicGameRef, {

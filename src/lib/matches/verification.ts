@@ -19,7 +19,6 @@ import {
 } from './constants';
 import { EvidenceAntiFraudReport } from './antifraud';
 import { writeNotificationInTransaction } from './notifications';
-import { syncLiveMatchInTx } from './liveMatches';
 import { getUserMatchmakingLockRef, releaseUserMatchmakingLockInTx } from './matchmaking';
 import {
   calculateMatchFee,
@@ -238,7 +237,6 @@ export async function startResultSubmissionTimer(
         },
       ],
     });
-    syncLiveMatchInTx(transaction, db, { matchId: params.matchId, matchData: null, now: startedAt });
 
     const participants = [matchData.playerA, matchData.playerB].filter(
       (id): id is string => Boolean(id && !isMockOpponent(id))
@@ -1199,7 +1197,6 @@ export async function executeAtomicSettlementInTransaction(
       : {}),
     ...(params.extraMatchFields || {}),
   });
-  syncLiveMatchInTx(transaction, db, { matchId, matchData: null, now });
 
   if (publicGameRef && publicGameDoc && publicGameDoc.exists) {
     transaction.update(publicGameRef, {
@@ -1697,7 +1694,6 @@ export async function moveMatchToDispute(
         { status: MATCH_STATUSES.DISPUTED, changedBy: params.actorId, reason: params.reason, timestamp: now },
       ],
     });
-    syncLiveMatchInTx(transaction, db, { matchId: params.matchId, matchData: null, now });
 
     const auditRef = db.collection('auditLogs').doc();
     transaction.set(auditRef, {
@@ -1812,7 +1808,6 @@ export async function declareMatchWinnerOrResolveDispute(
           { status: 'FROZEN', changedBy: params.adminId, reason: cleanReason, timestamp: now },
         ],
       });
-      syncLiveMatchInTx(transaction, db, { matchId: params.matchId, matchData: null, now });
 
       const auditRef = db.collection('auditLogs').doc();
       transaction.set(auditRef, {
@@ -1858,11 +1853,6 @@ export async function declareMatchWinnerOrResolveDispute(
           ...prevHistory,
           { status: 'UNFROZEN', changedBy: params.adminId, reason: cleanReason, timestamp: now },
         ],
-      });
-      syncLiveMatchInTx(transaction, db, {
-        matchId: params.matchId,
-        matchData: { ...matchData, frozen: false, updatedAt: now },
-        now,
       });
       const auditRef = db.collection('auditLogs').doc();
       transaction.set(auditRef, {
@@ -1911,7 +1901,6 @@ export async function declareMatchWinnerOrResolveDispute(
           },
         ],
       });
-      syncLiveMatchInTx(transaction, db, { matchId: params.matchId, matchData: null, now });
 
       const auditRef = db.collection('auditLogs').doc();
       transaction.set(auditRef, {
@@ -1954,7 +1943,6 @@ export async function declareMatchWinnerOrResolveDispute(
         reviewedBy: params.adminId,
         updatedAt: now,
       });
-      syncLiveMatchInTx(transaction, db, { matchId: params.matchId, matchData: null, now });
       const auditRef = db.collection('auditLogs').doc();
       transaction.set(auditRef, {
         id: auditRef.id,

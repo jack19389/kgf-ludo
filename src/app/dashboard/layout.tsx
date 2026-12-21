@@ -1,16 +1,13 @@
-import Navigation from "@/components/Navigation";
-
 export default function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-h-dvh kgf-app-shell text-white transition-colors duration-300">
-      <Navigation />
-      <main className="md:ml-20 lg:ml-64 pt-[calc(4.75rem+env(safe-area-inset-top,0px))] md:pt-6 lg:pt-8 pb-[calc(6rem+env(safe-area-inset-bottom,0px))] md:pb-8 lg:pb-12 pl-[max(0.875rem,env(safe-area-inset-left,0px))] pr-[max(0.875rem,env(safe-area-inset-right,0px))] md:pl-6 md:pr-6 lg:pl-8 lg:pr-8">
+    <div className="min-h-dvh bg-[#e2e8f0] text-[#0f172a] flex justify-center">
+      <div className="w-full max-w-[576px] min-h-dvh bg-[#f1f5f9] relative shadow-[0_0_40px_rgba(15,23,42,0.1)] flex flex-col">
         {children}
-      </main>
+      </div>
     </div>
   );
 }

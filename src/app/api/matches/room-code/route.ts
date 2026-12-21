@@ -3,7 +3,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminDb, ServerConfigError } from '@/lib/firebase/admin';
 import { verifyRequestUser, UnauthorizedError } from '@/lib/auth/server';
 import { writeNotificationInTransaction } from '@/lib/matches/notifications';
-import { syncLiveMatchInTx } from '@/lib/matches/liveMatches';
 import {
   FINALIZED_MATCH_STATUSES,
   GAME_MODES,
@@ -190,16 +189,6 @@ export async function POST(req: NextRequest) {
         roomCodeUpdatedBy: callerId,
         roomCodeHistory: nextHistory,
         statusHistory: nextStatusHistory,
-      });
-      syncLiveMatchInTx(transaction, adminDb, {
-        matchId,
-        matchData: {
-          ...matchData,
-          roomCode: cleanCode,
-          status: nextStatus,
-          roomCodeSubmittedAt: matchData.roomCodeSubmittedAt || now,
-        },
-        now,
       });
 
       // Notify opponent (Player B) immediately when Creator shares or updates the room code

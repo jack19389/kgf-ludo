@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb, ServerConfigError } from '@/lib/firebase/admin';
 import { verifyRequestUser, UnauthorizedError } from '@/lib/auth/server';
-import { syncLiveMatchInTx } from '@/lib/matches/liveMatches';
 import {
   FINALIZED_MATCH_STATUSES,
   MATCH_STATUSES,
@@ -123,11 +122,6 @@ export async function POST(req: NextRequest) {
       }
 
       transaction.update(matchRef, updates);
-      syncLiveMatchInTx(transaction, adminDb, {
-        matchId,
-        matchData: { ...matchData, ...updates },
-        now,
-      });
 
       return { matchId, status, updatedAt: now };
     });
