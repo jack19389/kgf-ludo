@@ -460,7 +460,7 @@ export default function Dashboard() {
         )}
       </div>
 
-      {/* Live Open Battles & Running Battles Feed (Quick Set + Open Battles + Max 10 Running Battles) */}
+      {/* Live Running Battles Feed (Max 10 real matches in active mode) */}
       <BattlesArenaPanel gameMode={gameMode} />
 
       {/* Refer a Friend Banner */}
