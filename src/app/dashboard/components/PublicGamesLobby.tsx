@@ -367,26 +367,7 @@ export default function PublicGamesLobby({
         <div className="flex items-center justify-center py-8">
           <Loader2 className="animate-spin text-neon-cyan" size={24} />
         </div>
-      ) : openGames.length === 0 ? (
-        <div className="glass-card p-5 sm:p-8 text-center border-dashed border-2 border-gray-700/50 rounded-xl space-y-3">
-          <div>
-            <p className="text-gray-400 text-sm sm:text-base font-medium">No public games waiting right now.</p>
-            <p className="text-xs sm:text-sm text-gray-500 mt-1">Create one and invite opponents instantly.</p>
-          </div>
-          {!showCreateGame && (
-            <button
-              type="button"
-              onClick={() => setShowCreateGame(true)}
-              className={`w-full sm:w-auto px-5 py-3 min-h-[44px] rounded-xl bg-gradient-to-r text-white text-xs sm:text-sm font-bold hover:opacity-90 active:scale-[0.98] transition-all inline-flex items-center justify-center gap-2 ${isOneKill
-                ? "from-[#7E22CE] to-[#C026D3] shadow-[0_0_16px_rgba(183,108,255,0.32)]"
-                : "from-neon-purple to-neon-pink shadow-[0_0_15px_rgba(139,92,246,0.28)]"
-                }`}
-            >
-              <PlusCircle size={16} /> Create Your Game
-            </button>
-          )}
-        </div>
-      ) : displayedGames.length === 0 ? (
+      ) : openGames.length === 0 ? null : displayedGames.length === 0 ? (
         <div className="glass-card p-5 sm:p-8 text-center border-dashed border-2 border-neon-purple/40 rounded-xl space-y-3">
           <div className="w-12 h-12 rounded-full bg-neon-purple/10 border border-neon-purple/30 flex items-center justify-center mx-auto text-neon-purple">
             <Search size={22} />
