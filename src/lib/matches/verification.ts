@@ -20,6 +20,7 @@ import {
 import { EvidenceAntiFraudReport } from './antifraud';
 import { writeNotificationInTransaction } from './notifications';
 import { getUserMatchmakingLockRef, releaseUserMatchmakingLockInTx } from './matchmaking';
+import { syncLiveMatchInTransaction } from './runningBattles';
 import {
   calculateMatchFee,
   getFeeConfigFromPlatformSettings,
@@ -237,6 +238,13 @@ export async function startResultSubmissionTimer(
         },
       ],
     });
+    syncLiveMatchInTransaction(
+      db,
+      transaction,
+      params.matchId,
+      { ...matchData, status: MATCH_STATUSES.EVIDENCE_SUBMISSION_OPEN, decisionFinalized: false, updatedAt: startedAt },
+      { now: startedAt }
+    );
 
     const participants = [matchData.playerA, matchData.playerB].filter(
       (id): id is string => Boolean(id && !isMockOpponent(id))
@@ -745,6 +753,13 @@ export async function submitMatchEvidence(
     });
 
     transaction.update(matchRef, matchUpdates);
+    syncLiveMatchInTransaction(
+      db,
+      transaction,
+      params.matchId,
+      { ...matchData, ...matchUpdates, updatedAt: now },
+      { now }
+    );
 
     // Gameplay finished & evidence submitted: unlock uploader's matchmaking lock so they may join/create next game
     releaseUserMatchmakingLockInTx(transaction, db, {
@@ -1197,6 +1212,19 @@ export async function executeAtomicSettlementInTransaction(
       : {}),
     ...(params.extraMatchFields || {}),
   });
+  syncLiveMatchInTransaction(
+    db,
+    transaction,
+    matchId,
+    {
+      ...matchData,
+      status: params.finalMatchStatus,
+      settled: true,
+      decisionFinalized: true,
+      updatedAt: now,
+    },
+    { now }
+  );
 
   if (publicGameRef && publicGameDoc && publicGameDoc.exists) {
     transaction.update(publicGameRef, {
@@ -1384,6 +1412,13 @@ export async function finalizeEvidenceSubmission(
         ],
         updatedAt: now,
       });
+      syncLiveMatchInTransaction(
+        db,
+        transaction,
+        params.matchId,
+        { ...matchData, status: MATCH_STATUSES.DISPUTED, updatedAt: now },
+        { now }
+      );
 
       writeNotificationInTransaction(
         transaction,
@@ -1450,6 +1485,13 @@ export async function finalizeEvidenceSubmission(
         ],
         updatedAt: now,
       });
+      syncLiveMatchInTransaction(
+        db,
+        transaction,
+        params.matchId,
+        { ...matchData, status: MATCH_STATUSES.NO_EVIDENCE, updatedAt: now },
+        { now }
+      );
 
       writeNotificationInTransaction(
         transaction,
@@ -1590,6 +1632,13 @@ export async function finalizeEvidenceSubmission(
       ],
       updatedAt: now,
     });
+    syncLiveMatchInTransaction(
+      db,
+      transaction,
+      params.matchId,
+      { ...matchData, status: MATCH_STATUSES.ADMIN_REVIEW, updatedAt: now },
+      { now }
+    );
 
     for (const uid of [matchData.playerA, matchData.playerB].filter(
       (id): id is string => Boolean(id && !isMockOpponent(id))
@@ -1694,6 +1743,13 @@ export async function moveMatchToDispute(
         { status: MATCH_STATUSES.DISPUTED, changedBy: params.actorId, reason: params.reason, timestamp: now },
       ],
     });
+    syncLiveMatchInTransaction(
+      db,
+      transaction,
+      params.matchId,
+      { ...matchData, status: MATCH_STATUSES.DISPUTED, updatedAt: now },
+      { now }
+    );
 
     const auditRef = db.collection('auditLogs').doc();
     transaction.set(auditRef, {
@@ -1808,6 +1864,13 @@ export async function declareMatchWinnerOrResolveDispute(
           { status: 'FROZEN', changedBy: params.adminId, reason: cleanReason, timestamp: now },
         ],
       });
+      syncLiveMatchInTransaction(
+        db,
+        transaction,
+        params.matchId,
+        { ...matchData, frozen: true, status: MATCH_STATUSES.ADMIN_REVIEW, updatedAt: now },
+        { now }
+      );
 
       const auditRef = db.collection('auditLogs').doc();
       transaction.set(auditRef, {
@@ -1854,6 +1917,13 @@ export async function declareMatchWinnerOrResolveDispute(
           { status: 'UNFROZEN', changedBy: params.adminId, reason: cleanReason, timestamp: now },
         ],
       });
+      syncLiveMatchInTransaction(
+        db,
+        transaction,
+        params.matchId,
+        { ...matchData, frozen: false, updatedAt: now },
+        { now }
+      );
       const auditRef = db.collection('auditLogs').doc();
       transaction.set(auditRef, {
         id: auditRef.id,
@@ -1901,6 +1971,19 @@ export async function declareMatchWinnerOrResolveDispute(
           },
         ],
       });
+      syncLiveMatchInTransaction(
+        db,
+        transaction,
+        params.matchId,
+        {
+          ...matchData,
+          status: MATCH_STATUSES.EVIDENCE_SUBMISSION_OPEN,
+          decisionFinalized: false,
+          frozen: false,
+          updatedAt: now,
+        },
+        { now }
+      );
 
       const auditRef = db.collection('auditLogs').doc();
       transaction.set(auditRef, {
@@ -1943,6 +2026,13 @@ export async function declareMatchWinnerOrResolveDispute(
         reviewedBy: params.adminId,
         updatedAt: now,
       });
+      syncLiveMatchInTransaction(
+        db,
+        transaction,
+        params.matchId,
+        { ...matchData, status: MATCH_STATUSES.DISPUTED, updatedAt: now },
+        { now }
+      );
       const auditRef = db.collection('auditLogs').doc();
       transaction.set(auditRef, {
         id: auditRef.id,

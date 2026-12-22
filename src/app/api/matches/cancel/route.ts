@@ -4,6 +4,7 @@ import { verifyRequestUser, UnauthorizedError } from '@/lib/auth/server';
 
 import { WAITING_MATCH_STATUSES, getVerifiedGameMode, isRecordAmbiguousGameMode, isValidGameMode } from '@/lib/matches/constants';
 import { getUserMatchmakingLockRef, releaseUserMatchmakingLockInTx } from '@/lib/matches/matchmaking';
+import { syncLiveMatchInTransaction } from '@/lib/matches/runningBattles';
 import { applyWalletCredit } from '@/lib/wallet/balance';
 
 export async function POST(req: NextRequest) {
@@ -121,7 +122,7 @@ export async function POST(req: NextRequest) {
 
       // 2. Mark match as CANCELLED
       const cancelNow = Date.now();
-      transaction.update(matchRef, {
+      const cancelUpdates = {
         status: 'CANCELLED',
         cancelledReason: reason || (isExpired ? 'TIMEOUT_NO_OPPONENT' : 'USER_CANCELLED'),
         temporaryMatchmakingOnly: !matchData.playerB,
@@ -129,8 +130,17 @@ export async function POST(req: NextRequest) {
         settled: true,
         cancelledAt: cancelNow,
         settledAt: cancelNow,
-        cancelledBy: callerId
-      });
+        cancelledBy: callerId,
+        updatedAt: cancelNow,
+      };
+      transaction.update(matchRef, cancelUpdates);
+      syncLiveMatchInTransaction(
+        adminDb,
+        transaction,
+        matchId,
+        { ...matchData, ...cancelUpdates },
+        { now: cancelNow }
+      );
 
       releaseUserMatchmakingLockInTx(transaction, adminDb, {
         userId: matchData.playerA,

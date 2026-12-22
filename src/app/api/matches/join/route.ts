@@ -26,6 +26,7 @@ import {
   isUserBlockedByActiveMatch,
 } from '@/lib/matches/matchmaking';
 import { writeNotificationInTransaction } from '@/lib/matches/notifications';
+import { sanitizePublicAvatarUrl, syncLiveMatchInTransaction } from '@/lib/matches/runningBattles';
 import { applyWalletCredit, canAffordMatchEntry } from '@/lib/wallet/balance';
 
 export async function POST(req: NextRequest) {
@@ -378,19 +379,42 @@ export async function POST(req: NextRequest) {
           prevStatusHistory,
         });
 
-        transaction.update(matchRef, {
+        const creatorDataForAvatar =
+          creatorDoc && creatorDoc.exists ? creatorDoc.data() : null;
+        const playerAAvatar = sanitizePublicAvatarUrl(
+          foundWaitingMatch.playerAAvatar ||
+            creatorDataForAvatar?.photoURL ||
+            creatorDataForAvatar?.avatarUrl
+        );
+        const playerBAvatar = sanitizePublicAvatarUrl(
+          userData.photoURL || userData.avatarUrl
+        );
+
+        const joinedMatchUpdates = {
           gameMode,
           gameModeVerified: true,
           gameModeStatus: 'VERIFIED',
           gameModeNeedsAdminReview: false,
           playerAName: creatorName,
+          playerAAvatar,
           playerB: userId,
           playerBName: userName,
+          playerBAvatar,
           roomCodeWarningConfirmedByJoiner: gameMode === GAME_MODES.ONE_KILL ? Boolean(roomCodeWarningConfirmed) : false,
           ...pairedFields,
           matchedAt: now,
           matchReadyAt: now,
-        });
+          updatedAt: now,
+        };
+
+        transaction.update(matchRef, joinedMatchUpdates);
+        syncLiveMatchInTransaction(
+          adminDb,
+          transaction,
+          foundWaitingMatch.id,
+          { ...foundWaitingMatch, ...joinedMatchUpdates },
+          { now }
+        );
 
         if (creatorLockRef && creatorId) {
           transaction.set(creatorLockRef, {
@@ -483,6 +507,7 @@ export async function POST(req: NextRequest) {
           gameModeNeedsAdminReview: false,
           playerA: userId,
           playerAName: userName,
+          playerAAvatar: sanitizePublicAvatarUrl(userData.photoURL || userData.avatarUrl),
           playerB: null,
           playerBName: null,
           entryAmount,

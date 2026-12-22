@@ -16,6 +16,7 @@ import {
   ADMIN_SETTLEMENT_ROLES,
   executeAtomicSettlementInTransaction,
 } from './verification';
+import { syncLiveMatchInTransaction } from './runningBattles';
 import { normalizePenaltyReferenceKey } from '@/lib/wallet/balance';
 
 export class OneKillReportError extends Error {
@@ -274,6 +275,13 @@ export async function submitWrongModeReport(
       ],
       updatedAt: now,
     });
+    syncLiveMatchInTransaction(
+      db,
+      transaction,
+      params.matchId,
+      { ...matchData, status: MATCH_STATUSES.DISPUTED, frozen: true, updatedAt: now },
+      { now }
+    );
 
     const auditRef = db.collection('auditLogs').doc();
     transaction.set(auditRef, {
@@ -753,6 +761,13 @@ export async function resolveOneKillDisputeReport(
         ],
         updatedAt: now,
       });
+      syncLiveMatchInTransaction(
+        db,
+        transaction,
+        matchId,
+        { ...matchData, status: restoredStatus, frozen: false, updatedAt: now },
+        { now }
+      );
 
       const auditRef = db.collection('auditLogs').doc();
       transaction.set(auditRef, {
@@ -826,6 +841,13 @@ export async function resolveOneKillDisputeReport(
         disputeNotes: `Admin marked wrong-mode report Insufficient Evidence: ${reasonText}`,
         updatedAt: now,
       });
+      syncLiveMatchInTransaction(
+        db,
+        transaction,
+        matchId,
+        { ...matchData, status: MATCH_STATUSES.DISPUTED, frozen: true, updatedAt: now },
+        { now }
+      );
 
       const auditRef = db.collection('auditLogs').doc();
       transaction.set(auditRef, {

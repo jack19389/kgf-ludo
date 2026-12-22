@@ -5,11 +5,35 @@ import { GAME_MODES, isValidGameMode } from '@/lib/matches/constants';
 import {
   buildRunningBattleSummaries,
   isEligibleRunningBattle,
+  LIVE_MATCHES_COLLECTION,
   MAX_RUNNING_BATTLES,
+  mergeAndCapRunningBattles,
   PlayerAvatarProfile,
 } from '@/lib/matches/runningBattles';
 
 export const dynamic = 'force-dynamic';
+
+async function fetchModeMatchesWithFallback(gameMode: string) {
+  try {
+    return await adminDb
+      .collection('matches')
+      .where('gameMode', '==', gameMode)
+      .orderBy('createdAt', 'desc')
+      .limit(40)
+      .get();
+  } catch (err: any) {
+    const isMissingIndex =
+      err?.code === 9 ||
+      String(err?.details || err?.message || '').toLowerCase().includes('requires an index');
+    if (!isMissingIndex) throw err;
+    // Fallback to automatic single-field createdAt index when composite index is not yet deployed
+    return await adminDb
+      .collection('matches')
+      .orderBy('createdAt', 'desc')
+      .limit(100)
+      .get();
+  }
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -19,30 +43,43 @@ export async function GET(req: NextRequest) {
     const rawMode = searchParams.get('gameMode');
     const gameMode = isValidGameMode(rawMode) ? rawMode : GAME_MODES.CLASSIC;
 
-    const [matchesSnap, settingsDoc] = await Promise.all([
+    const [matchesSnap, liveSnap, settingsDoc] = await Promise.all([
+      fetchModeMatchesWithFallback(gameMode),
       adminDb
-        .collection('matches')
-        .orderBy('createdAt', 'desc')
-        .limit(120)
+        .collection(LIVE_MATCHES_COLLECTION)
+        .where('gameMode', '==', gameMode)
+        .limit(40)
         .get(),
       adminDb.collection('settings').doc('platform').get(),
     ]);
 
     const rawMatches: Array<Record<string, any>> = [];
+    const ineligibleIds = new Set<string>();
     matchesSnap.forEach((docSnap) => {
-      rawMatches.push({ id: docSnap.id, ...docSnap.data() });
+      const data = { id: docSnap.id, ...docSnap.data() };
+      rawMatches.push(data);
+      if (!isEligibleRunningBattle(data, gameMode)) {
+        ineligibleIds.add(docSnap.id);
+      }
     });
 
-    const eligibleSlice = rawMatches
-      .filter((m) => isEligibleRunningBattle(m, gameMode))
-      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
-      .slice(0, MAX_RUNNING_BATTLES);
+    const liveProjections: Array<Record<string, any>> = [];
+    liveSnap.forEach((docSnap) => {
+      if (!ineligibleIds.has(docSnap.id)) {
+        liveProjections.push({ id: docSnap.id, ...docSnap.data() });
+      }
+    });
+
+    const eligibleFromMatches = rawMatches.filter((m) =>
+      isEligibleRunningBattle(m, gameMode)
+    );
 
     const playerIds = Array.from(
       new Set(
-        eligibleSlice.flatMap((m) => [m.playerA, m.playerB]).filter(
-          (uid): uid is string => typeof uid === 'string' && uid.length > 0
-        )
+        eligibleFromMatches
+          .slice(0, 20)
+          .flatMap((m) => [m.playerA, m.playerB])
+          .filter((uid): uid is string => typeof uid === 'string' && uid.length > 0)
       )
     );
 
@@ -64,9 +101,16 @@ export async function GET(req: NextRequest) {
     const platformData = settingsDoc.exists ? settingsDoc.data() : undefined;
     const feeConfig = platformData?.feeConfig;
 
-    const battles = buildRunningBattleSummaries(eligibleSlice, {
+    const primarySummaries = buildRunningBattleSummaries(eligibleFromMatches, {
       gameMode,
       userProfiles,
+      feeConfig,
+      limit: MAX_RUNNING_BATTLES,
+    });
+
+    const battles = mergeAndCapRunningBattles(primarySummaries, liveProjections, {
+      gameMode,
+      excludeIds: ineligibleIds,
       feeConfig,
       limit: MAX_RUNNING_BATTLES,
     });

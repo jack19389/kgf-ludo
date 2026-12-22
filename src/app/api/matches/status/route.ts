@@ -7,6 +7,7 @@ import {
   isRecordAmbiguousGameMode,
   isValidGameMode,
 } from '@/lib/matches/constants';
+import { syncLiveMatchInTransaction } from '@/lib/matches/runningBattles';
 
 const ALLOWED_TARGET_STATUSES = [
   MATCH_STATUSES.WAITING_FOR_ROOM_CODE,
@@ -122,6 +123,13 @@ export async function POST(req: NextRequest) {
       }
 
       transaction.update(matchRef, updates);
+      syncLiveMatchInTransaction(
+        adminDb,
+        transaction,
+        matchId,
+        { ...matchData, ...updates },
+        { now }
+      );
 
       return { matchId, status, updatedAt: now };
     });

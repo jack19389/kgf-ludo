@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useAuth } from "@/providers/AuthProvider";
 import { useRouter } from "next/navigation";
@@ -13,6 +13,7 @@ import { db } from "@/lib/firebase/config";
 import { collection, doc, limit, onSnapshot, orderBy, query, updateDoc, where } from "firebase/firestore";
 import { GAME_MODES, OPEN_PUBLIC_GAME_STATUSES, isRecordInGameMode } from "@/lib/matches/constants";
 import BrandLogo from "@/components/BrandLogo";
+import LiveBattleSystem from "./components/LiveBattleSystem";
 
 const LudoClassicSection = dynamic(() => import("./components/LudoClassicSection"), {
   loading: () => (
@@ -450,6 +451,17 @@ export default function Dashboard() {
           />
         )}
       </div>
+
+      {/* Live Battle Listing System (Open Battles + Max-10 Running Battles, isolated per mode) */}
+      <LiveBattleSystem
+        gameMode={gameMode}
+        onOpenCreateLobby={() => {
+          setIsLobbyOpen(true);
+          requestAnimationFrame(() => {
+            classicSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          });
+        }}
+      />
 
       {/* Refer a Friend Banner */}
       {referralSettings?.enabled !== false && (

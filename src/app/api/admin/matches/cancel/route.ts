@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/admin';
 import { verifyAdminSession, UnauthorizedError } from '@/lib/auth/server';
 import { getUserMatchmakingLockRef, releaseUserMatchmakingLockInTx } from '@/lib/matches/matchmaking';
+import { syncLiveMatchInTransaction } from '@/lib/matches/runningBattles';
 import { getVerifiedGameMode, MATCH_REPORTS_COLLECTION, REPORT_STATUSES } from '@/lib/matches/constants';
 import { applyWalletCredit } from '@/lib/wallet/balance';
 
@@ -152,15 +153,24 @@ export async function POST(req: NextRequest) {
       }
 
       // Update Match Status to CANCELLED
-      transaction.update(matchRef, {
+      const adminCancelUpdates = {
         status: 'CANCELLED',
         settlement: 'REFUNDED',
         settled: true,
         settledAt: now,
         cancelledAt: now,
         cancelledBy: callerId,
-        cancelledReason: 'ADMIN_FORCE_CANCEL'
-      });
+        cancelledReason: 'ADMIN_FORCE_CANCEL',
+        updatedAt: now,
+      };
+      transaction.update(matchRef, adminCancelUpdates);
+      syncLiveMatchInTransaction(
+        adminDb,
+        transaction,
+        matchId,
+        { ...matchData, ...adminCancelUpdates },
+        { now }
+      );
 
       if (publicGameRef && publicGameDoc && publicGameDoc.exists) {
         transaction.update(publicGameRef, {

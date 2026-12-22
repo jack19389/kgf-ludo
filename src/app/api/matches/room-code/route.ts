@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminDb, ServerConfigError } from '@/lib/firebase/admin';
 import { verifyRequestUser, UnauthorizedError } from '@/lib/auth/server';
 import { writeNotificationInTransaction } from '@/lib/matches/notifications';
+import { syncLiveMatchInTransaction } from '@/lib/matches/runningBattles';
 import {
   FINALIZED_MATCH_STATUSES,
   GAME_MODES,
@@ -177,7 +178,7 @@ export async function POST(req: NextRequest) {
           ? [...prevStatusHistory, { status: nextStatus, changedBy: callerId, timestamp: now }]
           : prevStatusHistory;
 
-      transaction.update(matchRef, {
+      const roomCodeMatchUpdates = {
         roomCode: cleanCode,
         status: nextStatus,
         roomCodeWarningConfirmedByCreator: isAdmin
@@ -189,7 +190,16 @@ export async function POST(req: NextRequest) {
         roomCodeUpdatedBy: callerId,
         roomCodeHistory: nextHistory,
         statusHistory: nextStatusHistory,
-      });
+        updatedAt: now,
+      };
+      transaction.update(matchRef, roomCodeMatchUpdates);
+      syncLiveMatchInTransaction(
+        adminDb,
+        transaction,
+        matchId,
+        { ...matchData, ...roomCodeMatchUpdates },
+        { now }
+      );
 
       // Notify opponent (Player B) immediately when Creator shares or updates the room code
       if (matchData.playerB && !String(matchData.playerB).startsWith('MOCK_')) {

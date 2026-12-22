@@ -1,10 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildLiveMatchProjection,
   buildRunningBattleSummaries,
+  isEligibleLiveProjection,
   isEligibleRunningBattle,
+  LIVE_MATCHES_COLLECTION,
   MAX_RUNNING_BATTLES,
+  mergeAndCapRunningBattles,
   resolveRunningBattleBadgeStatus,
+  syncLiveMatchInTransaction,
 } from '@/lib/matches/runningBattles';
 import { GAME_MODES, MATCH_STATUSES } from '@/lib/matches/constants';
 
@@ -121,4 +126,125 @@ test('buildRunningBattleSummaries caps output to maximum 10 real matches, sorts 
   assert.equal(summaries[0].playerBAvatar, null);
   assert.equal(summaries[0].winnerPrize, 900); // default 10% platform fee on ₹500 + ₹500
   assert.equal('roomCode' in (summaries[0] as any), false);
+});
+
+test('mergeAndCapRunningBattles enforces independent 10-match caps per mode and removes finalized exclusions', () => {
+  const classicPool = Array.from({ length: 14 }, (_, i) => ({
+    id: `CL_${i + 1}`,
+    matchId: `CL_${i + 1}`,
+    playerA: `uA_${i}`,
+    playerB: `uB_${i}`,
+    playerAName: `Classic A${i + 1}`,
+    playerBName: `Classic B${i + 1}`,
+    entryAmount: 200,
+    winnerPrize: 360,
+    status: MATCH_STATUSES.PLAYING,
+    gameMode: GAME_MODES.CLASSIC,
+    createdAt: 1_760_000_000_000 + i * 1000,
+    updatedAt: 1_760_000_100_000 + i * 2000,
+  }));
+
+  const oneKillPool = Array.from({ length: 13 }, (_, i) => ({
+    id: `OK_${i + 1}`,
+    matchId: `OK_${i + 1}`,
+    playerA: `kA_${i}`,
+    playerB: `kB_${i}`,
+    playerAName: `Kill A${i + 1}`,
+    playerBName: `Kill B${i + 1}`,
+    entryAmount: 500,
+    winnerPrize: 900,
+    status: MATCH_STATUSES.WAITING_FOR_ROOM_CODE,
+    gameMode: GAME_MODES.ONE_KILL,
+    createdAt: 1_760_000_000_000 + i * 1000,
+    updatedAt: 1_760_000_200_000 + i * 2000,
+  }));
+
+  const combined = [...classicPool, ...oneKillPool];
+
+  const classicMerged = mergeAndCapRunningBattles(combined, [], {
+    gameMode: GAME_MODES.CLASSIC,
+    excludeIds: new Set(['CL_14']),
+    limit: MAX_RUNNING_BATTLES,
+  });
+
+  const oneKillMerged = mergeAndCapRunningBattles(combined, [], {
+    gameMode: GAME_MODES.ONE_KILL,
+    limit: MAX_RUNNING_BATTLES,
+  });
+
+  assert.equal(classicMerged.length, 10);
+  assert.equal(oneKillMerged.length, 10);
+  assert.equal(classicMerged.every((m) => m.gameMode === GAME_MODES.CLASSIC), true);
+  assert.equal(oneKillMerged.every((m) => m.gameMode === GAME_MODES.ONE_KILL), true);
+  // CL_14 was excluded because it finalized/cancelled; newest remaining is CL_13
+  assert.equal(classicMerged[0].id, 'CL_13');
+  assert.equal(oneKillMerged[0].id, 'OK_13');
+});
+
+test('buildLiveMatchProjection & syncLiveMatchInTransaction strip PII and remove finalized live docs', () => {
+  const projection = buildLiveMatchProjection('M_TEST_1', {
+    matchId: 'M_TEST_1',
+    gameMode: GAME_MODES.ONE_KILL,
+    playerA: 'uid_secret_A',
+    playerB: 'uid_secret_B',
+    playerAName: 'Player One',
+    playerBName: 'Player Two',
+    playerAAvatar: 'https://res.cloudinary.com/demo/image/upload/p1.png',
+    playerBAvatar: 'http://insecure.example.com/p2.png',
+    roomCode: '99887766',
+    entryAmount: 100,
+    winnerPrize: 180,
+    status: MATCH_STATUSES.PLAYING,
+    createdAt: 1_760_000_000_000,
+    updatedAt: 1_760_000_050_000,
+  });
+
+  assert.ok(projection);
+  assert.equal(projection.id, 'M_TEST_1');
+  assert.equal(projection.badgeStatus, 'LIVE');
+  assert.equal(projection.playerAAvatar, 'https://res.cloudinary.com/demo/image/upload/p1.png');
+  assert.equal(projection.playerBAvatar, null);
+  assert.equal('roomCode' in (projection as any), false);
+  assert.equal('playerA' in (projection as any), false);
+  assert.equal('playerB' in (projection as any), false);
+  assert.equal(isEligibleLiveProjection(projection, GAME_MODES.ONE_KILL), true);
+  assert.equal(isEligibleLiveProjection(projection, GAME_MODES.CLASSIC), false);
+
+  const written = new Map<string, any>();
+  const mockDb = {
+    collection: (name: string) => ({
+      doc: (id: string) => ({ path: `${name}/${id}` }),
+    }),
+  };
+  const mockTx = {
+    set: (ref: { path: string }, data: any) => {
+      written.set(ref.path, data);
+    },
+    delete: (ref: { path: string }) => {
+      written.delete(ref.path);
+    },
+  };
+
+  syncLiveMatchInTransaction(mockDb, mockTx, 'M_TEST_1', {
+    matchId: 'M_TEST_1',
+    gameMode: GAME_MODES.CLASSIC,
+    playerA: 'u1',
+    playerB: 'u2',
+    playerAName: 'A',
+    playerBName: 'B',
+    entryAmount: 100,
+    status: MATCH_STATUSES.PLAYING,
+    createdAt: 1_760_000_000_000,
+  });
+  assert.equal(written.has(`${LIVE_MATCHES_COLLECTION}/M_TEST_1`), true);
+
+  syncLiveMatchInTransaction(mockDb, mockTx, 'M_TEST_1', {
+    matchId: 'M_TEST_1',
+    gameMode: GAME_MODES.CLASSIC,
+    playerA: 'u1',
+    playerB: 'u2',
+    status: MATCH_STATUSES.SETTLED,
+    settled: true,
+  });
+  assert.equal(written.has(`${LIVE_MATCHES_COLLECTION}/M_TEST_1`), false);
 });

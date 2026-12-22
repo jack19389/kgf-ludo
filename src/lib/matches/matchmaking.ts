@@ -24,6 +24,7 @@ import {
   validateLudoRoomCode,
 } from './constants';
 import { writeNotificationInTransaction } from './notifications';
+import { sanitizePublicAvatarUrl, syncLiveMatchInTransaction } from './runningBattles';
 import { calculateMatchFee, getFeeConfigFromPlatformSettings } from '@/lib/utils/fee';
 import { applyWalletCredit, canAffordMatchEntry } from '@/lib/wallet/balance';
 
@@ -479,6 +480,7 @@ export async function createPublicGameListing(
       listingId: gameId,
       creatorId: params.userId,
       creatorName: userData.displayName || userData.phoneNumber || 'Player',
+      creatorAvatar: sanitizePublicAvatarUrl(userData.photoURL || userData.avatarUrl),
       gameMode,
       gameModeVerified: true,
       gameModeStatus: 'VERIFIED',
@@ -980,7 +982,7 @@ export async function joinPublicGameListing(
 
       // Create the single permanent Match document
       const matchRef = db.collection('matches').doc(matchId);
-      transaction.set(matchRef, {
+      const newMatchDoc = {
         matchId,
         publicGameId: gameId,
         gameMode: listingGameMode,
@@ -989,8 +991,14 @@ export async function joinPublicGameListing(
         gameModeNeedsAdminReview: false,
         playerA: creatorId,
         playerAName: creatorName,
+        playerAAvatar: sanitizePublicAvatarUrl(
+          creatorData.photoURL || creatorData.avatarUrl || listingData.creatorAvatar
+        ),
         playerB: joinerId,
         playerBName: joinerName,
+        playerBAvatar: sanitizePublicAvatarUrl(
+          joinerData.photoURL || joinerData.avatarUrl
+        ),
         entryAmount: entryFee,
         poolAmount: listingData.potentialTotalStack ?? fallbackFee.totalStack,
         winnerPrize: listingData.potentialWinnerPrize ?? fallbackFee.winnerPrize,
@@ -1006,7 +1014,10 @@ export async function joinPublicGameListing(
         matchedAt: now,
         matchReadyAt: now,
         createdAt: now,
-      });
+        updatedAt: now,
+      };
+      transaction.set(matchRef, newMatchDoc);
+      syncLiveMatchInTransaction(db, transaction, matchId, newMatchDoc, { now });
 
       // Delete consumed listing secret so roomCode resides strictly on matches/{matchId}
       if (secretDoc.exists) {
@@ -1809,6 +1820,13 @@ export async function expireRoomCodeTimeoutMatch(
       ],
       updatedAt: now,
     });
+    syncLiveMatchInTransaction(
+      db,
+      transaction,
+      matchId,
+      { ...matchData, status: MATCH_STATUSES.CANCELLED, settled: true, updatedAt: now },
+      { now }
+    );
 
     if (publicGameRef && publicGameDoc && publicGameDoc.exists) {
       transaction.update(publicGameRef, {
