@@ -3,17 +3,20 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { collection, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
-import { Clock, Flame, Loader2, Swords, Trophy } from "lucide-react";
+import { AlertCircle, ArrowUpDown, Clock, Flame, Loader2, PlusCircle, Search, Swords, Trophy, X } from "lucide-react";
 import toast from "react-hot-toast";
 import { db } from "@/lib/firebase/config";
 import { useAuth } from "@/providers/AuthProvider";
 import {
   GAME_MODES,
   GameMode,
+  MAX_GAME_AMOUNT,
+  MAX_GAME_AMOUNT_DIGITS,
   OPEN_PUBLIC_GAME_STATUSES,
   isRecordAmbiguousGameMode,
   isRecordInGameMode,
   normalizeGameMode,
+  sanitizeGameAmountInput,
 } from "@/lib/matches/constants";
 import {
   LIVE_MATCHES_COLLECTION,
@@ -406,6 +409,8 @@ export default function LiveBattleSystem({
   const theme = getBattleTheme(isOneKill);
 
   const [showCreateGame, setShowCreateGame] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [sortBy, setSortBy] = useState<"NEWEST" | "AMOUNT">("NEWEST");
   const [rawOpenDocs, setRawOpenDocs] = useState<Array<Record<string, any>>>([]);
   const [openLimit, setOpenLimit] = useState<number>(OPEN_BATTLES_PAGE_SIZE);
   const [openLoaded, setOpenLoaded] = useState<boolean>(false);
@@ -420,9 +425,10 @@ export default function LiveBattleSystem({
     return () => clearInterval(t);
   }, []);
 
-  // Reset pagination & create drawer cleanly on mode switch without reloading page
+  // Reset pagination, search & create drawer cleanly on mode switch without reloading page
   useEffect(() => {
     setShowCreateGame(false);
+    setSearchQuery("");
     setRawOpenDocs([]);
     setOpenLimit(OPEN_BATTLES_PAGE_SIZE);
     setOpenLoaded(false);
@@ -469,39 +475,83 @@ export default function LiveBattleSystem({
     return () => unsub();
   }, [user, activeMode, openLimit, useIndexFallback]);
 
-  const openBattles = useMemo<OpenBattleItem[]>(() => {
-    const filtered = rawOpenDocs
-      .filter((docData) => {
-        if (!docData) return false;
-        if (docData.joinedBy) return false;
-        if (docData.expiresAt && Number(docData.expiresAt) <= nowTick) return false;
-        if (isRecordAmbiguousGameMode(docData)) return false;
-        return isRecordInGameMode(docData, activeMode);
-      })
-      .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
-      .slice(0, openLimit);
+  const { totalOpenCount, openBattles, searchAmount, searchError } = useMemo(() => {
+    const validModeDocs = rawOpenDocs.filter((docData) => {
+      if (!docData) return false;
+      if (docData.joinedBy) return false;
+      if (docData.expiresAt && Number(docData.expiresAt) <= nowTick) return false;
+      if (isRecordAmbiguousGameMode(docData)) return false;
+      return isRecordInGameMode(docData, activeMode);
+    });
 
-    return filtered.map((d) => {
-        const entryFee = Number(d.entryFee || 0);
-        const computed = calculateMatchFee(entryFee, 2);
-        const winnerPrize =
-          typeof d.potentialWinnerPrize === "number" && d.potentialWinnerPrize > 0
-            ? d.potentialWinnerPrize
-            : computed.winnerPrize;
+    const trimmed = searchQuery.trim();
+    const sanitized = trimmed.replace(/,/g, "");
+    let targetAmount: number | null = null;
+    let errorMsg: string | null = null;
 
-        return {
-          id: String(d.gameId || d.id || ""),
-          gameMode: activeMode,
-          creatorId: String(d.creatorId || ""),
-          creatorName: String(d.creatorName || "Challenger").trim() || "Challenger",
-          creatorAvatar: sanitizePublicAvatarUrl(d.creatorAvatar),
-          entryFee,
-          winnerPrize,
-          createdAt: Number(d.createdAt || 0),
-          expiresAt: typeof d.expiresAt === "number" ? d.expiresAt : null,
-        };
-      });
-  }, [rawOpenDocs, activeMode, nowTick, openLimit]);
+    if (trimmed === "") {
+      targetAmount = null;
+    } else if (/^\d+$/.test(sanitized)) {
+      const parsed = parseInt(sanitized, 10);
+      if (parsed > MAX_GAME_AMOUNT) {
+        targetAmount = MAX_GAME_AMOUNT;
+        errorMsg = `Maximum amount is ${MAX_GAME_AMOUNT_DIGITS} digits (${MAX_GAME_AMOUNT.toLocaleString("en-IN")})`;
+      } else if (parsed > 0) {
+        targetAmount = parsed;
+      } else {
+        targetAmount = null;
+        errorMsg = "Enter an amount greater than 0";
+      }
+    } else {
+      targetAmount = null;
+      errorMsg = "Please enter a valid numeric amount";
+    }
+
+    const amountFiltered = validModeDocs.filter((docData) => {
+      if (targetAmount === null) return true;
+      const fee = Number(docData.entryFee ?? docData.entryAmount ?? 0);
+      return fee >= targetAmount;
+    });
+
+    amountFiltered.sort((a, b) => {
+      const timeA = Number(a.createdAt || 0);
+      const timeB = Number(b.createdAt || 0);
+      if (sortBy === "AMOUNT") {
+        const feeA = Number(a.entryFee ?? a.entryAmount ?? 0);
+        const feeB = Number(b.entryFee ?? b.entryAmount ?? 0);
+        if (feeA !== feeB) return feeA - feeB;
+      }
+      return timeB - timeA;
+    });
+
+    const items: OpenBattleItem[] = amountFiltered.slice(0, openLimit).map((d) => {
+      const entryFee = Number(d.entryFee || 0);
+      const computed = calculateMatchFee(entryFee, 2);
+      const winnerPrize =
+        typeof d.potentialWinnerPrize === "number" && d.potentialWinnerPrize > 0
+          ? d.potentialWinnerPrize
+          : computed.winnerPrize;
+
+      return {
+        id: String(d.gameId || d.id || ""),
+        gameMode: activeMode,
+        creatorId: String(d.creatorId || ""),
+        creatorName: String(d.creatorName || "Challenger").trim() || "Challenger",
+        creatorAvatar: sanitizePublicAvatarUrl(d.creatorAvatar),
+        entryFee,
+        winnerPrize,
+        createdAt: Number(d.createdAt || 0),
+        expiresAt: typeof d.expiresAt === "number" ? d.expiresAt : null,
+      };
+    });
+
+    return {
+      totalOpenCount: validModeDocs.length,
+      openBattles: items,
+      searchAmount: targetAmount,
+      searchError: errorMsg,
+    };
+  }, [rawOpenDocs, activeMode, nowTick, openLimit, searchQuery, sortBy]);
 
   const handlePlayOpenBattle = async (battle: OpenBattleItem) => {
     if (!user || !profile) return;
@@ -606,35 +656,129 @@ export default function LiveBattleSystem({
             <span
               className={`px-2 py-0.5 rounded-full border text-[10px] font-bold normal-case ${theme.modeBadge}`}
             >
-              {isOneKill ? "1 Kill" : "Ludo Classic"} • {openBattles.length} Live
+              {isOneKill ? "1 Kill" : "Ludo Classic"} • {totalOpenCount} Live
             </span>
           </h3>
 
           <button
             type="button"
-            onClick={() => {
-              if (onOpenCreateLobby) {
-                onOpenCreateLobby();
-              } else {
-                setShowCreateGame((prev) => !prev);
-              }
-            }}
-            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all active:scale-95 ${theme.playBtn}`}
+            onClick={() => setSortBy((prev) => (prev === "NEWEST" ? "AMOUNT" : "NEWEST"))}
+            className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 transition-colors active:scale-95 ${
+              isOneKill
+                ? "bg-[#191124] border-[#49305F] text-[#E0B3FF] hover:border-[#B76CFF]"
+                : "bg-[#14141e] border-white/10 text-gray-300 hover:border-neon-purple/50"
+            }`}
           >
-            {showCreateGame ? "Close Create" : "+ Create Your Game"}
+            <ArrowUpDown size={13} className={isOneKill ? "text-[#B76CFF]" : "text-neon-cyan"} />
+            <span>{sortBy === "AMOUNT" ? "Lowest Fee" : "Newest"}</span>
           </button>
         </div>
 
-        {showCreateGame && (
-          <div className="pt-1 animate-in fade-in slide-in-from-top-2 duration-200">
-            <CreateGameSection
-              gameMode={activeMode}
-              matchPrices={matchPrices}
-              onCreated={() => setShowCreateGame(false)}
-              onCancel={() => setShowCreateGame(false)}
-            />
+        {/* Search Amount Bar + Create Your Game Button */}
+        <div className="space-y-2.5">
+          <div className="flex flex-col min-[360px]:flex-row gap-2 sm:gap-2.5 items-stretch min-[360px]:items-center">
+            <search className="relative flex-1 min-w-0 flex items-center">
+              <div className="absolute left-3 sm:left-3.5 flex items-center pointer-events-none text-gray-400">
+                <Search size={17} className={isOneKill ? "text-[#B76CFF]" : "text-neon-cyan/80"} />
+              </div>
+              <input
+                id="game-amount-search"
+                type="text"
+                inputMode="numeric"
+                pattern="\d{1,7}"
+                maxLength={MAX_GAME_AMOUNT_DIGITS}
+                enterKeyHint="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(sanitizeGameAmountInput(e.target.value))}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setSearchQuery("");
+                }}
+                placeholder="Search amount"
+                className={`w-full appearance-none border text-white placeholder-gray-500 pl-9 sm:pl-11 pr-10 sm:pr-24 py-2.5 sm:py-3 min-h-[46px] sm:min-h-[48px] rounded-xl text-sm sm:text-base font-medium transition-all shadow-inner focus:outline-none ${
+                  isOneKill
+                    ? "bg-[#191124] border-[#49305F] text-white placeholder-[#A7A0B2] hover:border-[#B76CFF]/70 focus:border-[#B76CFF] focus:ring-1 focus:ring-[#B76CFF]"
+                    : "bg-[#14141e] border-gray-700/80 hover:border-gray-600 focus:border-neon-purple focus:ring-1 focus:ring-neon-purple"
+                }`}
+                aria-label="Search game amount"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  title="Clear search"
+                  aria-label="Clear search"
+                  className="absolute right-1.5 sm:right-3 px-2 sm:px-2.5 py-1.5 bg-white/5 hover:bg-neon-pink/20 text-gray-300 hover:text-neon-pink border border-white/10 hover:border-neon-pink/40 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 transition-all min-w-[34px] min-h-[34px] sm:min-w-[36px] sm:min-h-[36px] active:scale-95"
+                >
+                  <X size={15} />
+                  <span className="hidden sm:inline">Clear</span>
+                </button>
+              )}
+            </search>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenCreateLobby) {
+                  onOpenCreateLobby();
+                } else {
+                  setShowCreateGame((prev) => !prev);
+                }
+              }}
+              className={`px-3 sm:px-4 py-2.5 sm:py-3 min-h-[46px] sm:min-h-[48px] rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 transition-all shrink-0 whitespace-nowrap active:scale-[0.98] ${
+                showCreateGame
+                  ? isOneKill
+                    ? "bg-[#B76CFF] text-white border border-[#E0B3FF]"
+                    : "bg-[#1a1a28] text-neon-cyan border border-neon-cyan/60"
+                  : theme.playBtn
+              }`}
+            >
+              {showCreateGame ? (
+                <X className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" />
+              ) : (
+                <PlusCircle className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" />
+              )}
+              <span>{showCreateGame ? "Close Create" : "Create Your Game"}</span>
+            </button>
           </div>
-        )}
+
+          {showCreateGame && (
+            <div className="pt-1 animate-in fade-in slide-in-from-top-2 duration-200">
+              <CreateGameSection
+                gameMode={activeMode}
+                matchPrices={matchPrices}
+                initialFee={searchAmount}
+                onCreated={() => setShowCreateGame(false)}
+                onCancel={() => setShowCreateGame(false)}
+              />
+            </div>
+          )}
+
+          {searchError ? (
+            <div className="flex items-center gap-1.5 text-xs text-yellow-400 bg-yellow-500/10 border border-yellow-500/20 px-3 py-2 rounded-lg">
+              <AlertCircle size={14} className="shrink-0" />
+              <span>{searchError} — showing all available games</span>
+            </div>
+          ) : searchAmount !== null ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-neon-cyan/5 border border-neon-cyan/30 px-3 py-2 rounded-lg text-gray-300">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-neon-cyan animate-pulse shrink-0" />
+                <span>
+                  Amount <strong className="text-neon-cyan font-bold">≥ ₹{searchAmount.toLocaleString("en-IN")}</strong>
+                </span>
+                <span className="text-gray-400 font-medium">
+                  ({openBattles.length} {openBattles.length === 1 ? "battle" : "battles"})
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="text-neon-pink hover:underline font-semibold flex items-center gap-1 shrink-0 min-h-[28px]"
+              >
+                <X size={12} /> Clear
+              </button>
+            </div>
+          ) : null}
+        </div>
 
         {!openLoaded ? (
           <div className={`border rounded-2xl p-6 flex items-center justify-center ${theme.cardBg}`}>
@@ -779,20 +923,39 @@ export default function LiveBattleSystem({
               </div>
             )}
           </div>
+        ) : totalOpenCount > 0 && openBattles.length === 0 && searchAmount !== null ? (
+          <div className={`border border-dashed rounded-2xl px-4 py-5 text-center space-y-2.5 ${theme.emptyCardBg}`}>
+            <p className="text-sm font-bold text-white">No open battles found for ₹{searchAmount.toLocaleString("en-IN")}+</p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {!showCreateGame && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onOpenCreateLobby) {
+                      onOpenCreateLobby();
+                    } else {
+                      setShowCreateGame(true);
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold ${theme.playBtn}`}
+                >
+                  <PlusCircle size={14} /> Create ₹{searchAmount.toLocaleString("en-IN")} Game
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-gray-200 text-xs font-bold"
+              >
+                <X size={14} /> View All Battles
+              </button>
+            </div>
+          </div>
         ) : (
           <div className={`border border-dashed rounded-2xl px-4 py-4 text-center space-y-2 ${theme.emptyCardBg}`}>
             <p className={`text-xs sm:text-sm font-medium ${theme.mutedText}`}>
               No open battles in {isOneKill ? "1 Kill / 1 Goti" : "Ludo Classic"} right now.
             </p>
-            {onOpenCreateLobby && (
-              <button
-                type="button"
-                onClick={onOpenCreateLobby}
-                className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-extrabold ${theme.playBtn}`}
-              >
-                Create {isOneKill ? "1 Kill" : "Classic"} Battle
-              </button>
-            )}
           </div>
         )}
       </section>
