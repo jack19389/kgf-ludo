@@ -149,7 +149,6 @@ interface ThemePalette {
   playBtn: string;
   mutedText: string;
   modeBadge: string;
-  idText: string;
 }
 
 function getBattleTheme(isOneKill: boolean): ThemePalette {
@@ -165,7 +164,6 @@ function getBattleTheme(isOneKill: boolean): ThemePalette {
         "bg-gradient-to-r from-[#7E22CE] to-[#C026D3] hover:brightness-110 text-white shadow-[0_0_14px_rgba(183,108,255,0.45)]",
       mutedText: "text-[#A7A0B2]",
       modeBadge: "bg-[#191124] border-[#B76CFF]/45 text-[#E0B3FF]",
-      idText: "text-[#C084FC]/80",
     };
   }
   return {
@@ -179,7 +177,6 @@ function getBattleTheme(isOneKill: boolean): ThemePalette {
       "bg-gradient-to-r from-neon-purple to-neon-pink hover:brightness-110 text-white shadow-[0_0_14px_rgba(255,0,127,0.45)]",
     mutedText: "text-gray-400",
     modeBadge: "bg-neon-cyan/10 border-neon-cyan/35 text-neon-cyan",
-    idText: "text-gray-400",
   };
 }
 
@@ -204,7 +201,7 @@ function RunningBattleCard({
       data-game-mode={battle.gameMode}
       className={`border rounded-2xl px-4 py-3 transition-colors ${theme.cardBg}`}
     >
-      {/* Top Row: Status badge left + Match ID & Mode pill right */}
+      {/* Top Row: Status badge left + Mode pill right */}
       <div className="flex items-center justify-between gap-2">
         <span
           className={`inline-flex items-center gap-1.5 px-2.5 py-[3px] rounded-full border text-[10px] font-extrabold uppercase tracking-wide leading-none ${badgeStyle.wrap}`}
@@ -213,12 +210,9 @@ function RunningBattleCard({
           {badgeStyle.label}
         </span>
 
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className={`font-mono text-[10px] truncate ${theme.idText}`}>#{battle.id}</span>
-          <span className={`inline-flex items-center px-1.5 py-[2px] rounded-full border text-[9.5px] font-bold uppercase leading-none ${theme.modeBadge}`}>
-            {isOneKill ? "1 KILL" : "CLASSIC"}
-          </span>
-        </div>
+        <span className={`inline-flex items-center px-1.5 py-[2px] rounded-full border text-[9.5px] font-bold uppercase leading-none ${theme.modeBadge}`}>
+          {isOneKill ? "1 KILL" : "CLASSIC"}
+        </span>
       </div>
 
       {/* Middle Row: Entry left, Winning Prize right */}
@@ -661,27 +655,22 @@ export default function LiveBattleSystem({
                     data-game-mode={battle.gameMode}
                     className={`border rounded-2xl px-4 py-3 transition-colors ${theme.cardBg}`}
                   >
-                    {/* Top Row: Status badge + Match ID left | Creator avatar & name right */}
+                    {/* Top Row: Status badge left | Creator avatar & name right */}
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-[3px] rounded-full border text-[10px] font-extrabold uppercase tracking-wide leading-none ${
+                          isOneKill
+                            ? "bg-[#B76CFF]/15 border-[#B76CFF]/50 text-[#E0B3FF]"
+                            : "bg-neon-cyan/15 border-neon-cyan/45 text-neon-cyan"
+                        }`}
+                      >
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-[3px] rounded-full border text-[10px] font-extrabold uppercase tracking-wide leading-none ${
-                            isOneKill
-                              ? "bg-[#B76CFF]/15 border-[#B76CFF]/50 text-[#E0B3FF]"
-                              : "bg-neon-cyan/15 border-neon-cyan/45 text-neon-cyan"
+                          className={`w-1.5 h-1.5 rounded-full animate-pulse ${
+                            isOneKill ? "bg-[#E0B3FF]" : "bg-neon-cyan"
                           }`}
-                        >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full animate-pulse ${
-                              isOneKill ? "bg-[#E0B3FF]" : "bg-neon-cyan"
-                            }`}
-                          />
-                          OPEN BATTLE
-                        </span>
-                        <span className={`font-mono text-[10px] truncate ${theme.idText}`}>
-                          #{battle.id}
-                        </span>
-                      </div>
+                        />
+                        OPEN BATTLE
+                      </span>
 
                       <div className="flex items-center gap-1.5 min-w-0">
                         <span className={`text-[10px] font-semibold uppercase ${theme.mutedText}`}>
