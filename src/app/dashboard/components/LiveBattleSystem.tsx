@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { collection, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
-import { Clock, Flame, Loader2, ShieldAlert, Swords, Trophy } from "lucide-react";
+import { Clock, Flame, Loader2, Swords, Trophy } from "lucide-react";
 import toast from "react-hot-toast";
 import { db } from "@/lib/firebase/config";
 import { useAuth } from "@/providers/AuthProvider";
@@ -185,11 +185,9 @@ function getBattleTheme(isOneKill: boolean): ThemePalette {
 function RunningBattleCard({
   battle,
   isOneKill,
-  isDemo = false,
 }: {
   battle: RunningBattleSummary;
   isOneKill: boolean;
-  isDemo?: boolean;
 }) {
   const theme = getBattleTheme(isOneKill);
   const badgeStyle =
@@ -201,30 +199,24 @@ function RunningBattleCard({
 
   return (
     <article
-      data-testid={isDemo ? "demo-running-battle-card" : "running-battle-card"}
+      data-testid="running-battle-card"
       data-game-mode={battle.gameMode}
       className={`border rounded-2xl px-4 py-3 transition-colors ${theme.cardBg}`}
     >
-      {/* Top Row: Status badge left + Match ID & Demo/Mode pill right */}
+      {/* Top Row: Status badge left + Match ID & Mode pill right */}
       <div className="flex items-center justify-between gap-2">
         <span
           className={`inline-flex items-center gap-1.5 px-2.5 py-[3px] rounded-full border text-[10px] font-extrabold uppercase tracking-wide leading-none ${badgeStyle.wrap}`}
         >
-          <span className={`w-1.5 h-1.5 rounded-full ${badgeStyle.dot} ${battle.badgeStatus === "LIVE" && !isDemo ? "animate-pulse" : ""}`} />
+          <span className={`w-1.5 h-1.5 rounded-full ${badgeStyle.dot} ${battle.badgeStatus === "LIVE" ? "animate-pulse" : ""}`} />
           {badgeStyle.label}
         </span>
 
         <div className="flex items-center gap-1.5 min-w-0">
           <span className={`font-mono text-[10px] truncate ${theme.idText}`}>#{battle.id}</span>
-          {isDemo ? (
-            <span className="inline-flex items-center px-2 py-[2px] rounded-full bg-amber-500/15 border border-amber-400/45 text-amber-300 text-[9.5px] font-extrabold uppercase leading-none">
-              DEMO PREVIEW
-            </span>
-          ) : (
-            <span className={`inline-flex items-center px-1.5 py-[2px] rounded-full border text-[9.5px] font-bold uppercase leading-none ${theme.modeBadge}`}>
-              {isOneKill ? "1 KILL" : "CLASSIC"}
-            </span>
-          )}
+          <span className={`inline-flex items-center px-1.5 py-[2px] rounded-full border text-[9.5px] font-bold uppercase leading-none ${theme.modeBadge}`}>
+            {isOneKill ? "1 KILL" : "CLASSIC"}
+          </span>
         </div>
       </div>
 
@@ -275,91 +267,7 @@ function RunningBattleCard({
   );
 }
 
-const DEMO_RUNNING_BY_MODE: Record<GameMode, RunningBattleSummary[]> = {
-  CLASSIC: [
-    {
-      id: "DEMO_CL_01",
-      gameMode: GAME_MODES.CLASSIC,
-      entryAmount: 500,
-      winnerPrize: 900,
-      playerAName: "Demo Player A",
-      playerBName: "Demo Player B",
-      playerAAvatar: null,
-      playerBAvatar: null,
-      badgeStatus: "LIVE",
-      rawStatus: "PLAYING",
-      createdAt: 0,
-      updatedAt: 0,
-    },
-    {
-      id: "DEMO_CL_02",
-      gameMode: GAME_MODES.CLASSIC,
-      entryAmount: 1000,
-      winnerPrize: 1880,
-      playerAName: "Demo Player C",
-      playerBName: "Demo Player D",
-      playerAAvatar: null,
-      playerBAvatar: null,
-      badgeStatus: "PENDING",
-      rawStatus: "WAITING_FOR_ROOM_CODE",
-      createdAt: 0,
-      updatedAt: 0,
-    },
-  ],
-  ONE_KILL: [
-    {
-      id: "DEMO_OK_01",
-      gameMode: GAME_MODES.ONE_KILL,
-      entryAmount: 500,
-      winnerPrize: 900,
-      playerAName: "Demo 1Kill A",
-      playerBName: "Demo 1Kill B",
-      playerAAvatar: null,
-      playerBAvatar: null,
-      badgeStatus: "LIVE",
-      rawStatus: "PLAYING",
-      createdAt: 0,
-      updatedAt: 0,
-    },
-  ],
-};
-
-const DEMO_OPEN_BY_MODE: Record<GameMode, OpenBattleItem[]> = {
-  CLASSIC: [
-    {
-      id: "DEMO_OPEN_CL",
-      gameMode: GAME_MODES.CLASSIC,
-      creatorId: "DEMO_CREATOR",
-      creatorName: "Demo Challenger",
-      creatorAvatar: null,
-      entryFee: 500,
-      winnerPrize: 900,
-      createdAt: 0,
-      expiresAt: null,
-    },
-  ],
-  ONE_KILL: [
-    {
-      id: "DEMO_OPEN_OK",
-      gameMode: GAME_MODES.ONE_KILL,
-      creatorId: "DEMO_CREATOR",
-      creatorName: "Demo 1Kill Pro",
-      creatorAvatar: null,
-      entryFee: 500,
-      winnerPrize: 900,
-      createdAt: 0,
-      expiresAt: null,
-    },
-  ],
-};
-
-export function RunningBattlesFeed({
-  gameMode,
-  showDemoWhenEmpty = false,
-}: {
-  gameMode: GameMode;
-  showDemoWhenEmpty?: boolean;
-}) {
+export function RunningBattlesFeed({ gameMode }: { gameMode: GameMode }) {
   const { user } = useAuth();
   const activeMode = normalizeGameMode(gameMode);
   const isOneKill = activeMode === GAME_MODES.ONE_KILL;
@@ -477,24 +385,10 @@ export function RunningBattlesFeed({
           ))}
         </div>
       ) : (
-        <div className="space-y-3">
-          <div className={`border border-dashed rounded-2xl px-4 py-4 text-center ${theme.emptyCardBg}`}>
-            <p className={`text-xs sm:text-sm font-medium ${theme.mutedText}`}>
-              No live games running in {isOneKill ? "1 Kill / 1 Goti" : "Ludo Classic"} right now.
-            </p>
-          </div>
-          {showDemoWhenEmpty && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {DEMO_RUNNING_BY_MODE[activeMode].map((demoBattle) => (
-                <RunningBattleCard
-                  key={demoBattle.id}
-                  battle={demoBattle}
-                  isOneKill={isOneKill}
-                  isDemo
-                />
-              ))}
-            </div>
-          )}
+        <div className={`border border-dashed rounded-2xl px-4 py-4 text-center ${theme.emptyCardBg}`}>
+          <p className={`text-xs sm:text-sm font-medium ${theme.mutedText}`}>
+            No live games running in {isOneKill ? "1 Kill / 1 Goti" : "Ludo Classic"} right now.
+          </p>
         </div>
       )}
     </section>
@@ -877,89 +771,25 @@ export default function LiveBattleSystem({
             )}
           </div>
         ) : (
-          <div className="space-y-3">
-            <div className={`border border-dashed rounded-2xl px-4 py-4 text-center space-y-2 ${theme.emptyCardBg}`}>
-              <p className={`text-xs sm:text-sm font-medium ${theme.mutedText}`}>
-                No real open battles in {isOneKill ? "1 Kill / 1 Goti" : "Ludo Classic"} right now.
-              </p>
-              {onOpenCreateLobby && (
-                <button
-                  type="button"
-                  onClick={onOpenCreateLobby}
-                  className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-extrabold ${theme.playBtn}`}
-                >
-                  Create {isOneKill ? "1 Kill" : "Classic"} Battle
-                </button>
-              )}
-            </div>
-
-            {/* Clearly labelled non-joinable Demo Preview only when 0 real matches exist */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {DEMO_OPEN_BY_MODE[activeMode].map((demo) => (
-                <article
-                  key={demo.id}
-                  data-testid="demo-open-battle-card"
-                  data-game-mode={demo.gameMode}
-                  className={`border rounded-2xl px-4 py-3 opacity-80 ${theme.cardBg}`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1 px-2 py-[3px] rounded-full bg-amber-500/15 border border-amber-400/45 text-amber-300 text-[10px] font-extrabold uppercase leading-none">
-                      <ShieldAlert size={11} />
-                      DEMO PREVIEW
-                    </span>
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className={`text-[10px] font-semibold uppercase ${theme.mutedText}`}>FROM</span>
-                      <PlayerAvatar name={demo.creatorName} isOneKill={isOneKill} sizeClass="w-5 h-5" />
-                      <span className="text-xs font-bold text-gray-200 truncate">{demo.creatorName}</span>
-                    </div>
-                  </div>
-
-                  <div className={`mt-2 pb-2.5 border-b ${theme.divider} flex items-center justify-between gap-2`}>
-                    <div>
-                      <div className={`text-[10px] font-bold uppercase tracking-wider leading-none mb-1 ${theme.mutedText}`}>
-                        ENTRY
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <CoinStackIcon className="w-4 h-4 shrink-0" isOneKill={isOneKill} />
-                        <span className="text-[15px] font-extrabold text-white tabular-nums leading-none">
-                          ₹{demo.entryFee.toLocaleString("en-IN")}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className={`text-[10px] font-bold uppercase tracking-wider leading-none mb-1 ${theme.mutedText}`}>
-                        WINNING PRIZE
-                      </div>
-                      <div className="flex items-center justify-end gap-1.5">
-                        <PrizeTrophyIcon className="w-4 h-4 shrink-0" isOneKill={isOneKill} />
-                        <span className={`text-[15px] font-extrabold tabular-nums leading-none ${theme.prizeText}`}>
-                          ₹{demo.winnerPrize.toLocaleString("en-IN")}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="pt-2.5 flex items-center justify-between gap-2">
-                    <span className={`text-[11px] font-medium ${theme.mutedText}`}>
-                      Preview only — not joinable
-                    </span>
-                    <button
-                      type="button"
-                      disabled
-                      className="px-4 py-1.5 rounded-lg bg-white/10 text-gray-400 text-xs font-extrabold uppercase cursor-not-allowed"
-                    >
-                      DEMO
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
+          <div className={`border border-dashed rounded-2xl px-4 py-4 text-center space-y-2 ${theme.emptyCardBg}`}>
+            <p className={`text-xs sm:text-sm font-medium ${theme.mutedText}`}>
+              No open battles in {isOneKill ? "1 Kill / 1 Goti" : "Ludo Classic"} right now.
+            </p>
+            {onOpenCreateLobby && (
+              <button
+                type="button"
+                onClick={onOpenCreateLobby}
+                className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-extrabold ${theme.playBtn}`}
+              >
+                Create {isOneKill ? "1 Kill" : "Classic"} Battle
+              </button>
+            )}
           </div>
         )}
       </section>
 
       {/* RUNNING BATTLES SECTION (Max 10 per mode separately) */}
-      <RunningBattlesFeed gameMode={activeMode} showDemoWhenEmpty />
+      <RunningBattlesFeed gameMode={activeMode} />
     </div>
   );
 }
