@@ -120,8 +120,10 @@ service cloud.firestore {
     // Collection: settings/{settingId}
     // Documents:
     //   - Authenticated App/UI config: 'platform', 'landing_page', 'cms', 'referrals' (unauthenticated visitors fetch sanitized public config via /api/public-settings)
-    //   - Sensitive Admin payment config: 'paymentConfig' (UPI ID, QR template, history)
-    // Access: Admins read all; authenticated users may read ONLY ['platform', 'landing_page', 'referrals', 'cms'] (denying 'paymentConfig'); unauthenticated direct Firestore reads denied; Admins may write non-paymentConfig settings docs.
+    //   - Running Battles safe public rendering config: 'runningBattles' (authenticated users read; Admin SDK writes only via /api/admin/running-battles)
+    //   - Sensitive Admin payment config: 'paymentConfig' (UPI ID, QR template, history; Admins read only; Admin SDK writes only)
+    //   - Private Running Battles admin metadata: 'runningBattlesAdminMeta' (admin audit/actor metadata; Admins read only; Admin SDK writes only)
+    // Access: Admins read all; authenticated users may read ONLY ['platform', 'landing_page', 'referrals', 'cms', 'runningBattles'] (denying 'paymentConfig' and 'runningBattlesAdminMeta'); unauthenticated direct Firestore reads denied; Admins may write ONLY validated client-editable docs ['platform', 'landing_page', 'referrals', 'cms'].
     //
     // Collection: promoCodes/{codeId}
     // Access: Admins read/write/delete (validated); non-admins denied.
@@ -202,6 +204,12 @@ service cloud.firestore {
     //   status ('SETTLED'), decisionMethod, settledBy, immutable, source, createdAt.
     // Access: Admins ('ADMIN' | 'SUPER_ADMIN', active/unbanned) read only; ordinary users and reviewers denied;
     //   all client creates, updates, and deletes strictly forbidden (Admin SDK only).
+    //
+    // Collection: runningBattlesConfigHistory/{entryId}
+    // Purpose: Immutable private audit history of Running Battles configuration updates and rotation actions
+    //   ('SAVE' | 'RESTART_ROTATION' | 'RESET_FIRST_SET') written via /api/admin/running-battles.
+    // Access: Admins ('ADMIN' | 'SUPER_ADMIN', active/unbanned) read only; ordinary users, reviewers, and
+    //   unauthenticated requests denied; all client creates, updates, and deletes strictly forbidden (Admin SDK only).
     //
     // ===============================================================
 
@@ -513,7 +521,7 @@ service cloud.firestore {
          request.resource.data[field].size() <= maxLen);
     }
 
-    // Validates admin settings updates while keeping sensitive paymentConfig strictly server-managed
+    // Validates admin settings updates while keeping sensitive paymentConfig and Running Battles settings docs strictly server-managed
     function isValidSettingsDoc(settingId) {
       return settingId in ['platform', 'landing_page', 'referrals', 'cms'] &&
         request.resource.data.keys().size() <= 60 &&
@@ -682,12 +690,16 @@ service cloud.firestore {
     }
 
     // 7. System Settings collection
-    // Authenticated client reads allowed ONLY for non-sensitive UI/platform docs;
+    // Authenticated client reads allowed ONLY for non-sensitive UI/platform docs
+    // ('platform', 'landing_page', 'referrals', 'cms', 'runningBattles');
     // unauthenticated visitors load sanitized public landing settings via /api/public-settings;
-    // 'paymentConfig' (admin UPI ID, QR templates, history) is strictly restricted to Admins.
+    // 'paymentConfig' (admin UPI ID, QR templates, history) and 'runningBattlesAdminMeta'
+    // (admin audit metadata) are strictly restricted to Admins.
+    // Client writes are allowed ONLY for validated client-editable settings docs;
+    // 'paymentConfig', 'runningBattles', and 'runningBattlesAdminMeta' are strictly server-managed (Admin SDK only).
     match /settings/{settingId} {
-      allow read: if (isAuthenticated() && settingId in ['platform', 'landing_page', 'referrals', 'cms']) || isAdmin();
-      allow create, update: if isAdmin() && isValidSettingsDoc(settingId);
+      allow read: if (isAuthenticated() && settingId in ['platform', 'landing_page', 'referrals', 'cms', 'runningBattles']) || isAdmin();
+      allow create, update: if !(settingId in ['paymentConfig', 'runningBattles', 'runningBattlesAdminMeta']) && isAdmin() && isValidSettingsDoc(settingId);
       allow delete: if false;
     }
 
@@ -961,7 +973,15 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
-    // 22. Default Deny Fallback
+    // 22. Running Battles Config History collection (immutable audit log, Admin SDK writes only)
+    // Strictly readable by active Admins ('ADMIN' | 'SUPER_ADMIN'); ordinary users, reviewers,
+    // and unauthenticated requests denied; all client creates, updates, and deletes strictly forbidden.
+    match /runningBattlesConfigHistory/{entryId} {
+      allow read: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // 23. Default Deny Fallback
     match /{document=**} {
       allow read, write: if false;
     }

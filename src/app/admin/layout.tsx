@@ -6,7 +6,7 @@ import {
   LayoutDashboard, Users, CreditCard, Swords, AlertOctagon, Settings, LogOut,
   LineChart, ScrollText, ShieldAlert, UserCog, Activity, LifeBuoy, FileClock,
   Gift, DownloadCloud, FileSignature, HardDrive, Flame, ArrowDownToLine, Share2,
-  Menu, X, Lock, IndianRupee
+  Menu, X, Lock, IndianRupee, RefreshCw
 } from "lucide-react";
 import { useAuth } from "@/providers/AuthProvider";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -327,6 +327,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         { name: "Withdrawal Requests", href: "/admin/withdrawals", icon: ArrowDownToLine },
         { name: "Match Settlement", href: "/admin/matches", icon: Swords },
         { name: "Public Games", href: "/admin/public-games", icon: Flame },
+        { name: "Running Battles Control", href: "/admin/running-battles", icon: RefreshCw },
         { name: "Disputes & Evidence", href: "/admin/disputes", icon: AlertOctagon },
         { name: "Wrong Mode Disputes", href: "/admin/one-kill-disputes", icon: ShieldAlert },
       ]

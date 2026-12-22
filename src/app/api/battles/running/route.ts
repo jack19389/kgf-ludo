@@ -6,31 +6,59 @@ import {
   buildRunningBattleSummaries,
   isEligibleRunningBattle,
   LIVE_MATCHES_COLLECTION,
-  MAX_RUNNING_BATTLES,
   mergeAndCapRunningBattles,
   PlayerAvatarProfile,
+  RUNNING_BATTLES_POOL_MAX,
+  RUNNING_BATTLES_SETTINGS_COLLECTION,
+  RUNNING_BATTLES_SETTINGS_DOC_ID,
+  sanitizeRunningBattlesPublicSettings,
 } from '@/lib/matches/runningBattles';
 
 export const dynamic = 'force-dynamic';
 
-async function fetchModeMatchesWithFallback(gameMode: string) {
+function isMissingIndexError(err: any): boolean {
+  return (
+    err?.code === 9 ||
+    String(err?.details || err?.message || '')
+      .toLowerCase()
+      .includes('requires an index')
+  );
+}
+
+async function fetchModeMatchesWithFallback(gameMode: string, fetchLimit: number) {
+  const safeLimit = Math.max(10, Math.min(fetchLimit, RUNNING_BATTLES_POOL_MAX * 2));
   try {
     return await adminDb
       .collection('matches')
       .where('gameMode', '==', gameMode)
       .orderBy('createdAt', 'desc')
-      .limit(40)
+      .limit(safeLimit)
       .get();
   } catch (err: any) {
-    const isMissingIndex =
-      err?.code === 9 ||
-      String(err?.details || err?.message || '').toLowerCase().includes('requires an index');
-    if (!isMissingIndex) throw err;
-    // Fallback to automatic single-field createdAt index when composite index is not yet deployed
+    if (!isMissingIndexError(err)) throw err;
     return await adminDb
       .collection('matches')
       .orderBy('createdAt', 'desc')
-      .limit(100)
+      .limit(safeLimit)
+      .get();
+  }
+}
+
+async function fetchLiveProjectionsWithFallback(gameMode: string, fetchLimit: number) {
+  const safeLimit = Math.max(10, Math.min(fetchLimit, RUNNING_BATTLES_POOL_MAX));
+  try {
+    return await adminDb
+      .collection(LIVE_MATCHES_COLLECTION)
+      .where('gameMode', '==', gameMode)
+      .orderBy('updatedAt', 'desc')
+      .limit(safeLimit)
+      .get();
+  } catch (err: any) {
+    if (!isMissingIndexError(err)) throw err;
+    return await adminDb
+      .collection(LIVE_MATCHES_COLLECTION)
+      .where('gameMode', '==', gameMode)
+      .limit(safeLimit)
       .get();
   }
 }
@@ -43,14 +71,29 @@ export async function GET(req: NextRequest) {
     const rawMode = searchParams.get('gameMode');
     const gameMode = isValidGameMode(rawMode) ? rawMode : GAME_MODES.CLASSIC;
 
-    const [matchesSnap, liveSnap, settingsDoc] = await Promise.all([
-      fetchModeMatchesWithFallback(gameMode),
+    const [runningSettingsDoc, platformDoc] = await Promise.all([
       adminDb
-        .collection(LIVE_MATCHES_COLLECTION)
-        .where('gameMode', '==', gameMode)
-        .limit(40)
+        .collection(RUNNING_BATTLES_SETTINGS_COLLECTION)
+        .doc(RUNNING_BATTLES_SETTINGS_DOC_ID)
         .get(),
       adminDb.collection('settings').doc('platform').get(),
+    ]);
+
+    const publicSettings = sanitizeRunningBattlesPublicSettings(
+      runningSettingsDoc.exists ? runningSettingsDoc.data() : null
+    );
+    const modeConfig = publicSettings.modes[gameMode];
+
+    const requestedPoolParam = searchParams.get('poolLimit');
+    const parsedRequestedPool = requestedPoolParam ? Number(requestedPoolParam) : NaN;
+    const effectivePoolLimit =
+      Number.isInteger(parsedRequestedPool) && parsedRequestedPool >= 1
+        ? Math.min(parsedRequestedPool, modeConfig.maxPoolSize)
+        : modeConfig.maxPoolSize;
+
+    const [matchesSnap, liveSnap] = await Promise.all([
+      fetchModeMatchesWithFallback(gameMode, Math.max(40, effectivePoolLimit)),
+      fetchLiveProjectionsWithFallback(gameMode, effectivePoolLimit),
     ]);
 
     const rawMatches: Array<Record<string, any>> = [];
@@ -77,15 +120,16 @@ export async function GET(req: NextRequest) {
     const playerIds = Array.from(
       new Set(
         eligibleFromMatches
-          .slice(0, 20)
+          .slice(0, effectivePoolLimit)
           .flatMap((m) => [m.playerA, m.playerB])
           .filter((uid): uid is string => typeof uid === 'string' && uid.length > 0)
       )
     );
 
     const userProfiles: Record<string, PlayerAvatarProfile> = {};
-    if (playerIds.length > 0) {
-      const userRefs = playerIds.map((uid) => adminDb.collection('users').doc(uid));
+    for (let i = 0; i < playerIds.length; i += 100) {
+      const chunk = playerIds.slice(i, i + 100);
+      const userRefs = chunk.map((uid) => adminDb.collection('users').doc(uid));
       const userDocs = await adminDb.getAll(...userRefs);
       userDocs.forEach((docSnap) => {
         if (!docSnap.exists) return;
@@ -98,27 +142,30 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const platformData = settingsDoc.exists ? settingsDoc.data() : undefined;
+    const platformData = platformDoc.exists ? platformDoc.data() : undefined;
     const feeConfig = platformData?.feeConfig;
 
     const primarySummaries = buildRunningBattleSummaries(eligibleFromMatches, {
       gameMode,
       userProfiles,
       feeConfig,
-      limit: MAX_RUNNING_BATTLES,
+      limit: effectivePoolLimit,
     });
 
     const battles = mergeAndCapRunningBattles(primarySummaries, liveProjections, {
       gameMode,
       excludeIds: ineligibleIds,
       feeConfig,
-      limit: MAX_RUNNING_BATTLES,
+      limit: effectivePoolLimit,
     });
 
     return NextResponse.json(
       {
         success: true,
         gameMode,
+        config: modeConfig,
+        feeConfig: feeConfig || null,
+        totalEligible: battles.length,
         battles,
       },
       {

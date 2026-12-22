@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { collection, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
-import { AlertCircle, ArrowUpDown, Clock, Flame, Loader2, PlusCircle, Search, Swords, Trophy, X } from "lucide-react";
+import { AlertCircle, ArrowUpDown, Clock, Flame, Loader2, PlusCircle, RefreshCw, Search, Shuffle, Swords, Trophy, WifiOff, X } from "lucide-react";
 import toast from "react-hot-toast";
 import { db } from "@/lib/firebase/config";
 import { useAuth } from "@/providers/AuthProvider";
@@ -19,12 +19,10 @@ import {
   sanitizeGameAmountInput,
 } from "@/lib/matches/constants";
 import {
-  LIVE_MATCHES_COLLECTION,
-  MAX_RUNNING_BATTLES,
   RunningBattleSummary,
-  mergeAndCapRunningBattles,
   sanitizePublicAvatarUrl,
 } from "@/lib/matches/runningBattles";
+import { useRunningBattlesPool } from "@/lib/matches/useRunningBattlesPool";
 import { calculateMatchFee } from "@/lib/utils/fee";
 import CreateGameSection from "./CreateGameSection";
 
@@ -183,7 +181,7 @@ function getBattleTheme(isOneKill: boolean): ThemePalette {
   };
 }
 
-function RunningBattleCard({
+export function RunningBattleCard({
   battle,
   isOneKill,
 }: {
@@ -191,31 +189,43 @@ function RunningBattleCard({
   isOneKill: boolean;
 }) {
   const theme = getBattleTheme(isOneKill);
-  const badgeStyle =
-    battle.badgeStatus === "CONFLICT"
+  const isSimulated = Boolean(battle.isSimulated);
+  const badgeStyle = isSimulated
+    ? { wrap: "bg-amber-500/15 border-amber-400/45 text-amber-300", dot: "bg-amber-400", label: "SIMULATED" }
+    : battle.badgeStatus === "CONFLICT"
       ? { wrap: "bg-rose-500/15 border-rose-400/40 text-rose-300", dot: "bg-rose-400", label: "RUNNING • CONFLICT" }
       : battle.badgeStatus === "PENDING"
         ? { wrap: "bg-amber-500/15 border-amber-400/40 text-amber-300", dot: "bg-amber-400", label: "RUNNING • PENDING" }
-        : { wrap: "bg-emerald-500/15 border-emerald-400/40 text-emerald-300", dot: "bg-emerald-400", label: "RUNNING • LIVE" };
+        : { wrap: "bg-emerald-500/15 border-emerald-400/40 text-emerald-300", dot: "bg-emerald-400", label: "RUNNING" };
 
   return (
     <article
       data-testid="running-battle-card"
+      data-simulated={isSimulated ? "true" : "false"}
       data-game-mode={battle.gameMode}
       className={`border rounded-2xl px-4 py-3 transition-colors ${theme.cardBg}`}
     >
-      {/* Top Row: Status badge left + Mode pill right */}
+      {/* Top Row: Status badge with subtle running indicator left + Mode pill right */}
       <div className="flex items-center justify-between gap-2">
         <span
           className={`inline-flex items-center gap-1.5 px-2.5 py-[3px] rounded-full border text-[10px] font-extrabold uppercase tracking-wide leading-none ${badgeStyle.wrap}`}
         >
-          <span className={`w-1.5 h-1.5 rounded-full ${badgeStyle.dot} ${battle.badgeStatus === "LIVE" ? "animate-pulse" : ""}`} />
+          <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+            {battle.badgeStatus !== "CONFLICT" && (
+              <span
+                className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-70 ${badgeStyle.dot}`}
+              />
+            )}
+            <span className={`relative inline-flex rounded-full h-2 w-2 ${badgeStyle.dot}`} />
+          </span>
           {badgeStyle.label}
         </span>
 
-        <span className={`inline-flex items-center px-1.5 py-[2px] rounded-full border text-[9.5px] font-bold uppercase leading-none ${theme.modeBadge}`}>
-          {isOneKill ? "1 KILL" : "CLASSIC"}
-        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className={`inline-flex items-center px-1.5 py-[2px] rounded-full border text-[9.5px] font-bold uppercase leading-none ${theme.modeBadge}`}>
+            {isOneKill ? "1 KILL" : "CLASSIC"}
+          </span>
+        </div>
       </div>
 
       {/* Middle Row: Entry left, Winning Prize right */}
@@ -266,119 +276,160 @@ function RunningBattleCard({
 }
 
 export function RunningBattlesFeed({ gameMode }: { gameMode: GameMode }) {
-  const { user } = useAuth();
   const activeMode = normalizeGameMode(gameMode);
   const isOneKill = activeMode === GAME_MODES.ONE_KILL;
   const theme = getBattleTheme(isOneKill);
 
-  const [apiBattles, setApiBattles] = useState<RunningBattleSummary[]>([]);
-  const [liveDocs, setLiveDocs] = useState<Array<Record<string, any>>>([]);
-  const [runningLoaded, setRunningLoaded] = useState(false);
-
-  const fetchRunningBattles = useCallback(async () => {
-    if (!user) return;
-    try {
-      const token = await user.getIdToken();
-      const res = await fetch(
-        `/api/battles/running?gameMode=${encodeURIComponent(activeMode)}`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-          cache: "no-store",
-        }
-      );
-      if (!res.ok) return;
-      const data = await res.json();
-      if (Array.isArray(data.battles) && data.gameMode === activeMode) {
-        setApiBattles(data.battles.slice(0, MAX_RUNNING_BATTLES));
-      }
-    } catch {
-      // Transient fetch issue
-    } finally {
-      setRunningLoaded(true);
-    }
-  }, [user, activeMode]);
-
-  useEffect(() => {
-    if (!user) return;
-    setApiBattles([]);
-    setLiveDocs([]);
-    setRunningLoaded(false);
-    void fetchRunningBattles();
-
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    const scheduleRefresh = () => {
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
-        void fetchRunningBattles();
-      }, 250);
-    };
-
-    let unsubLive: (() => void) | undefined;
-    if (db) {
-      unsubLive = onSnapshot(
-        query(
-          collection(db, LIVE_MATCHES_COLLECTION),
-          where("gameMode", "==", activeMode),
-          limit(30)
-        ),
-        (snap) => {
-          const items = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
-          setLiveDocs(items);
-          setRunningLoaded(true);
-          scheduleRefresh();
-        },
-        () => {
-          scheduleRefresh();
-        }
-      );
-    }
-
-    const interval = setInterval(() => {
-      if (typeof document === "undefined" || document.visibilityState === "visible") {
-        void fetchRunningBattles();
-      }
-    }, 8000);
-
-    return () => {
-      if (debounceTimer) clearTimeout(debounceTimer);
-      if (unsubLive) unsubLive();
-      clearInterval(interval);
-    };
-  }, [user, activeMode, fetchRunningBattles]);
-
-  const runningBattles = useMemo(() => {
-    return mergeAndCapRunningBattles(apiBattles, liveDocs, {
-      gameMode: activeMode,
-      limit: MAX_RUNNING_BATTLES,
-    });
-  }, [apiBattles, liveDocs, activeMode]);
+  const {
+    config,
+    visibleBattles,
+    genuineCount,
+    eligiblePool,
+    isUsingSimulated,
+    currentSet,
+    totalSets,
+    secondsLeft,
+    progressPercent,
+    isOffline,
+    error,
+    loaded,
+    refreshing,
+    refreshNow,
+  } = useRunningBattlesPool({ gameMode: activeMode });
 
   return (
     <section
       aria-label="Running Battles"
       data-testid="running-battles-section"
       data-game-mode={activeMode}
-      className="space-y-3"
+      data-simulated-active={isUsingSimulated ? "true" : "false"}
+      className="space-y-2.5"
     >
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <h3 className="text-base sm:text-lg font-extrabold text-white flex items-center gap-2 tracking-wide uppercase">
+        <h3 className="text-base sm:text-lg font-extrabold text-white flex items-center gap-2 tracking-wide uppercase flex-wrap">
           <Flame size={18} className={isOneKill ? "text-[#B76CFF] shrink-0" : "text-neon-pink shrink-0"} />
           <span>Running Battles</span>
           <span
             className={`px-2 py-0.5 rounded-full border text-[10px] font-bold normal-case ${theme.modeBadge}`}
           >
-            {isOneKill ? "1 Kill" : "Classic"} • {runningBattles.length}/{MAX_RUNNING_BATTLES}
+            {isOneKill ? "1 Kill" : "Classic"} • {visibleBattles.length}
+            {eligiblePool.length > visibleBattles.length ? `/${eligiblePool.length}` : ""}{" "}
+            {isUsingSimulated ? "Preview" : "Live"}
           </span>
+          {isUsingSimulated && (
+            <span className="px-2 py-0.5 rounded-full border border-amber-400/45 bg-amber-500/15 text-amber-300 text-[10px] font-black uppercase">
+              SIMULATED
+            </span>
+          )}
         </h3>
+
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {eligiblePool.length > 0 && (
+            <>
+              <span
+                data-testid="running-battles-set-indicator"
+                className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold uppercase tabular-nums ${
+                  isOneKill
+                    ? "bg-[#191124] border-[#49305F] text-[#E0B3FF]"
+                    : "bg-[#14141e] border-white/10 text-gray-200"
+                }`}
+              >
+                SET {currentSet}/{totalSets}
+              </span>
+
+              {totalSets > 1 && (
+                <span
+                  data-testid="running-battles-countdown"
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold tabular-nums ${
+                    config.autoRotateEnabled
+                      ? isOneKill
+                        ? "bg-[#191124] border-[#B76CFF]/40 text-[#E0B3FF]"
+                        : "bg-neon-cyan/10 border-neon-cyan/30 text-neon-cyan"
+                      : "bg-white/5 border-white/10 text-gray-400"
+                  }`}
+                >
+                  <Clock size={10} />
+                  {config.autoRotateEnabled ? `${secondsLeft}s` : "Paused"}
+                </span>
+              )}
+
+              {config.shuffleEnabled && totalSets > 1 && (
+                <span
+                  title="Shuffle enabled"
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                    isOneKill
+                      ? "bg-[#191124] border-[#49305F] text-[#A7A0B2]"
+                      : "bg-[#14141e] border-white/10 text-gray-400"
+                  }`}
+                >
+                  <Shuffle size={10} />
+                </span>
+              )}
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={refreshNow}
+            disabled={refreshing}
+            aria-label="Refresh running battles"
+            title="Refresh running battles"
+            className={`p-1.5 rounded-lg border transition-colors active:scale-95 disabled:opacity-50 ${
+              isOneKill
+                ? "bg-[#191124] border-[#49305F] text-[#E0B3FF] hover:border-[#B76CFF]"
+                : "bg-[#14141e] border-white/10 text-gray-300 hover:border-neon-cyan/50 hover:text-neon-cyan"
+            }`}
+          >
+            <RefreshCw size={13} className={refreshing ? "animate-spin" : ""} />
+          </button>
+        </div>
       </div>
 
-      {!runningLoaded ? (
+      {/* Subtle rotation progress bar */}
+      {totalSets > 1 && config.autoRotateEnabled && eligiblePool.length > 0 && (
+        <div
+          aria-hidden="true"
+          data-testid="running-battles-progress"
+          className="h-1 w-full rounded-full bg-white/5 overflow-hidden"
+        >
+          <div
+            className={`h-full rounded-full transition-[width] duration-700 ease-linear ${
+              isOneKill
+                ? "bg-gradient-to-r from-[#7E22CE] to-[#E0B3FF]"
+                : "bg-gradient-to-r from-neon-purple to-neon-cyan"
+            }`}
+            style={{ width: `${progressPercent}%` }}
+          />
+        </div>
+      )}
+
+      {isOffline && (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 flex items-center gap-2 text-xs text-amber-200">
+          <WifiOff size={14} className="shrink-0" />
+          <span>You appear offline. Live matches will sync automatically once reconnected.</span>
+        </div>
+      )}
+
+      {error && genuineCount === 0 && !isUsingSimulated && (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2.5 flex items-center justify-between gap-2 text-xs text-rose-200">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={refreshNow}
+            className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 font-bold text-white"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {!loaded ? (
         <div className={`border rounded-2xl p-6 flex items-center justify-center ${theme.cardBg}`}>
           <Loader2 size={22} className={`animate-spin ${isOneKill ? "text-[#B76CFF]" : "text-neon-pink"}`} />
         </div>
-      ) : runningBattles.length > 0 ? (
+      ) : visibleBattles.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {runningBattles.map((battle) => (
+          {visibleBattles.map((battle) => (
             <RunningBattleCard key={battle.id} battle={battle} isOneKill={isOneKill} />
           ))}
         </div>
@@ -418,6 +469,7 @@ export default function LiveBattleSystem({
   const [useIndexFallback, setUseIndexFallback] = useState<boolean>(false);
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [openError, setOpenError] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
 
   useEffect(() => {
@@ -455,6 +507,7 @@ export default function LiveBattleSystem({
       (snap) => {
         const docs = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
         setRawOpenDocs(docs);
+        setOpenError(null);
         if (useIndexFallback) {
           const modeDocsCount = docs.filter((d) => isRecordInGameMode(d, activeMode)).length;
           setHasMoreOpen(modeDocsCount > openLimit);
@@ -468,6 +521,7 @@ export default function LiveBattleSystem({
           setUseIndexFallback(true);
           return;
         }
+        setOpenError("Unable to load open battles right now.");
         setOpenLoaded(true);
       }
     );
@@ -779,6 +833,12 @@ export default function LiveBattleSystem({
             </div>
           ) : null}
         </div>
+
+        {openError && (
+          <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+            {openError}
+          </div>
+        )}
 
         {!openLoaded ? (
           <div className={`border rounded-2xl p-6 flex items-center justify-center ${theme.cardBg}`}>
