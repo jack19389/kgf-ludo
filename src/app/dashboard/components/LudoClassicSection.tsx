@@ -6,6 +6,7 @@ import { GAME_MODES, GameMode, normalizeGameMode } from "@/lib/matches/constants
 import QuickPlaySection from "./QuickPlaySection";
 import PublicGamesLobby from "./PublicGamesLobby";
 import MyGamesSection from "./MyGamesSection";
+import LiveBattleSystem from "./LiveBattleSystem";
 
 interface LudoClassicSectionProps {
   gameMode?: GameMode;
@@ -59,7 +60,7 @@ export default function LudoClassicSection({
               )}
             </div>
             <p className={`text-[11px] sm:text-xs leading-snug ${isOneKill ? "text-[#A7A0B2]" : "text-gray-400"}`}>
-              Quick Play, Live Public Games &amp; My Games
+              Quick Play, My Games, Open Battles &amp; Running Battles
             </p>
           </div>
         </div>
@@ -85,6 +86,9 @@ export default function LudoClassicSection({
 
       {/* 3. Live Public Games (with inline Create Your Game) */}
       <PublicGamesLobby matchPrices={matchPrices} gameMode={activeMode} />
+
+      {/* 4. Live Battle Listing System (Open Battles + Max-10 Running Battles inside active mode) */}
+      <LiveBattleSystem gameMode={activeMode} />
     </motion.section>
   );
 }
