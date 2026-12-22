@@ -23,6 +23,7 @@ import {
   sanitizePublicAvatarUrl,
 } from "@/lib/matches/runningBattles";
 import { calculateMatchFee } from "@/lib/utils/fee";
+import CreateGameSection from "./CreateGameSection";
 
 const OPEN_BATTLES_PAGE_SIZE = 12;
 
@@ -397,9 +398,11 @@ export function RunningBattlesFeed({ gameMode }: { gameMode: GameMode }) {
 
 export default function LiveBattleSystem({
   gameMode,
+  matchPrices,
   onOpenCreateLobby,
 }: {
   gameMode: GameMode;
+  matchPrices?: any[];
   onOpenCreateLobby?: () => void;
 }) {
   const { user, profile } = useAuth();
@@ -408,6 +411,7 @@ export default function LiveBattleSystem({
   const isOneKill = activeMode === GAME_MODES.ONE_KILL;
   const theme = getBattleTheme(isOneKill);
 
+  const [showCreateGame, setShowCreateGame] = useState<boolean>(false);
   const [rawOpenDocs, setRawOpenDocs] = useState<Array<Record<string, any>>>([]);
   const [openLimit, setOpenLimit] = useState<number>(OPEN_BATTLES_PAGE_SIZE);
   const [openLoaded, setOpenLoaded] = useState<boolean>(false);
@@ -422,8 +426,9 @@ export default function LiveBattleSystem({
     return () => clearInterval(t);
   }, []);
 
-  // Reset pagination cleanly on mode switch without reloading page
+  // Reset pagination & create drawer cleanly on mode switch without reloading page
   useEffect(() => {
+    setShowCreateGame(false);
     setRawOpenDocs([]);
     setOpenLimit(OPEN_BATTLES_PAGE_SIZE);
     setOpenLoaded(false);
@@ -611,16 +616,31 @@ export default function LiveBattleSystem({
             </span>
           </h3>
 
-          {onOpenCreateLobby && (
-            <button
-              type="button"
-              onClick={onOpenCreateLobby}
-              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all active:scale-95 ${theme.playBtn}`}
-            >
-              + Create Battle
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenCreateLobby) {
+                onOpenCreateLobby();
+              } else {
+                setShowCreateGame((prev) => !prev);
+              }
+            }}
+            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all active:scale-95 ${theme.playBtn}`}
+          >
+            {showCreateGame ? "Close Create" : "+ Create Your Game"}
+          </button>
         </div>
+
+        {showCreateGame && (
+          <div className="pt-1 animate-in fade-in slide-in-from-top-2 duration-200">
+            <CreateGameSection
+              gameMode={activeMode}
+              matchPrices={matchPrices}
+              onCreated={() => setShowCreateGame(false)}
+              onCancel={() => setShowCreateGame(false)}
+            />
+          </div>
+        )}
 
         {!openLoaded ? (
           <div className={`border rounded-2xl p-6 flex items-center justify-center ${theme.cardBg}`}>

@@ -4,7 +4,6 @@ import { motion } from "framer-motion";
 import { Flame, Gamepad2, X } from "lucide-react";
 import { GAME_MODES, GameMode, normalizeGameMode } from "@/lib/matches/constants";
 import QuickPlaySection from "./QuickPlaySection";
-import PublicGamesLobby from "./PublicGamesLobby";
 import MyGamesSection from "./MyGamesSection";
 import LiveBattleSystem from "./LiveBattleSystem";
 
@@ -84,11 +83,8 @@ export default function LudoClassicSection({
       {/* 2. My Active Games */}
       <MyGamesSection gameMode={activeMode} />
 
-      {/* 3. Live Public Games (with inline Create Your Game) */}
-      <PublicGamesLobby matchPrices={matchPrices} gameMode={activeMode} />
-
-      {/* 4. Live Battle Listing System (Open Battles + Max-10 Running Battles inside active mode) */}
-      <LiveBattleSystem gameMode={activeMode} />
+      {/* 3. Live Battle Listing System (Open Battles + Create Your Game + Max-10 Running Battles) */}
+      <LiveBattleSystem gameMode={activeMode} matchPrices={matchPrices} />
     </motion.section>
   );
 }
