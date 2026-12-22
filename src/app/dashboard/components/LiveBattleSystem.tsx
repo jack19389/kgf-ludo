@@ -190,11 +190,10 @@ export function RunningBattleCard({
 }) {
   const theme = getBattleTheme(isOneKill);
   const isSimulated = Boolean(battle.isSimulated);
-  const badgeStyle = isSimulated
-    ? { wrap: "bg-amber-500/15 border-amber-400/45 text-amber-300", dot: "bg-amber-400", label: "SIMULATED" }
-    : battle.badgeStatus === "CONFLICT"
+  const badgeStyle =
+    !isSimulated && battle.badgeStatus === "CONFLICT"
       ? { wrap: "bg-rose-500/15 border-rose-400/40 text-rose-300", dot: "bg-rose-400", label: "RUNNING • CONFLICT" }
-      : battle.badgeStatus === "PENDING"
+      : !isSimulated && battle.badgeStatus === "PENDING"
         ? { wrap: "bg-amber-500/15 border-amber-400/40 text-amber-300", dot: "bg-amber-400", label: "RUNNING • PENDING" }
         : { wrap: "bg-emerald-500/15 border-emerald-400/40 text-emerald-300", dot: "bg-emerald-400", label: "RUNNING" };
 
@@ -313,14 +312,8 @@ export function RunningBattlesFeed({ gameMode }: { gameMode: GameMode }) {
             className={`px-2 py-0.5 rounded-full border text-[10px] font-bold normal-case ${theme.modeBadge}`}
           >
             {isOneKill ? "1 Kill" : "Classic"} • {visibleBattles.length}
-            {eligiblePool.length > visibleBattles.length ? `/${eligiblePool.length}` : ""}{" "}
-            {isUsingSimulated ? "Preview" : "Live"}
+            {eligiblePool.length > visibleBattles.length ? `/${eligiblePool.length}` : ""} Live
           </span>
-          {isUsingSimulated && (
-            <span className="px-2 py-0.5 rounded-full border border-amber-400/45 bg-amber-500/15 text-amber-300 text-[10px] font-black uppercase">
-              SIMULATED
-            </span>
-          )}
         </h3>
 
         <div className="flex items-center gap-1.5 flex-wrap">
