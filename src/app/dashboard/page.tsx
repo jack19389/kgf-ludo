@@ -451,8 +451,8 @@ export default function Dashboard() {
         )}
       </div>
 
-      {/* Refer a Friend Banner */}
-      {referralSettings?.enabled !== false && (
+      {/* Refer a Friend Banner (shown on main dashboard only, hidden inside opened modes) */}
+      {!isLobbyOpen && referralSettings?.enabled !== false && (
         <Link
           href="/referrals"
           className="block group"
